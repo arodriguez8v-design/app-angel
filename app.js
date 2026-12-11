@@ -26,6 +26,7 @@ let PROBLEM = '';      // what's wrong with the Pi's file, if anything
 let CAL = [];          // his calendar: shifts and everything else on it
 let CALSRC = '';       // 'pi', 'cached', or '' when there's none
 let CALAT = '';        // when Luma last updated it
+let WEEKS = null;      // his work weeks list from the Pi (pi/work-weeks): days, hours, pay, Amazon hours to pick up
 let S = null;          // what this phone remembers
 let NS = 'angel-app:';
 let OFFSET = 0;        // sample only: the clock starts at the sample's "now"
@@ -80,7 +81,7 @@ function save(k, v) {
   const key = NS + k; MEM[key] = v;
   try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* kept in memory only */ }
 }
-const FRESH = () => ({ v: 1, done: {}, push: {}, calm: [], skinSet: {}, mask: {}, daySet: {}, adds: [], todos: [], buyAdds: [], buy: {}, outfits: {}, sleep: [], sleeping: null, woke: {}, log: [], meals: [], outbox: [], syncAt: 0 });
+const FRESH = () => ({ v: 1, done: {}, push: {}, calm: [], skinSet: {}, mask: {}, daySet: {}, adds: [], todos: [], buyAdds: [], buy: {}, outfits: {}, sleep: [], sleeping: null, woke: {}, reday: {}, log: [], meals: [], weights: [], steps: [], outbox: [], syncAt: 0 });
 function loadState() { const s = load('state', null); S = Object.assign(FRESH(), s && s.v === 1 ? s : {}); }
 function commit() { save('state', S); render(); clearTimeout(T.ft); T.ft = setTimeout(flush, T.flushSoon ? 300 : 1500); T.flushSoon = false; }
 
@@ -167,13 +168,67 @@ function rawSteps(ds) {
   const own = !!(o && Array.isArray(o.steps));
   let base = skinDay(ds, own ? o.steps : tplSteps(typeOf(ds)));
   if (!own && isWorkT(typeOf(ds))) base = calTimed(base, calWork(ds));
-  return (o && Array.isArray(o.add) ? base.concat(o.add) : base).filter((s) => s && typeof s === 'object');
+  return retime(ds, (o && Array.isArray(o.add) ? base.concat(o.add) : base).filter((s) => s && typeof s === 'object'));
+}
+/* Dec 11, Angel: the day can't stay stuck on the routine. He went to bed late after an Amazon shift and gets up at
+   another time, so "Change my day" saves when he sleeps and when he's up (S.reday), and the day is rebuilt here:
+   - his wake-up moves to the new time, and the steps between waking and the first thing that can't move (work,
+     feeding the dog, a step the plan marks "fixed") move with it, squeezed in if there's less room, dropped if none;
+   - his bedtime moves, the pre-sleep routine stays the same time before it, and anything planned after he's
+     asleep comes off;
+   - work, the dog and fixed steps never move. */
+const PRESLEEP = { sleep: 1, skinPre: 1, skinMorning: 1 };
+const isAnchor = (s) => !!s.fixed || s.kind === 'shift' || s.cat === 'work' || s.cat === 'protected' || /\b(dog|dogs|puppy)\b/i.test(s.title || '');
+const relMin = (ds, ms) => Math.round((ms - at(ds, 0).getTime()) / 6e4);
+const r5 = (m) => Math.round(m / 5) * 5;
+function redayOf(ds) { const r = S && S.reday && S.reday[ds]; return r && (r.up || r.sleep) ? r : null; }
+function retime(ds, steps) {
+  const rd = redayOf(ds); if (!rd) return steps;
+  const tm = (s) => parseT(s.t);
+  const out = steps.map((s) => { const c = Object.assign({}, s); if (!c.id && tm(c) != null) c.id = (c.kind || c.cat || 'step') + '@' + c.t; return c; });   // keeps its done/pushed marks
+  const put = (s, v) => { v = Math.max(0, Math.min(2875, r5(v))); const e = parseT(s.end); if (e != null) s.end = hhmm(Math.max(v, Math.min(2879, e + v - tm(s)))); s.t = hhmm(v); };
+  const gone = new Set();
+  const timed = () => out.filter((s) => tm(s) != null && !gone.has(s)).sort((a, b) => tm(a) - tm(b));
+  if (rd.up) {
+    const nu = relMin(ds, rd.up); const list = timed();
+    let wake = list.find((s) => s.kind === 'wake');
+    const ou = wake ? tm(wake) : list.length ? tm(list[0]) : nu;
+    const stop = list.find((s) => tm(s) > ou && (isAnchor(s) || PRESLEEP[s.kind]));
+    const lim = stop ? tm(stop) : 2875;
+    let seg = list.filter((s) => s !== wake && !isAnchor(s) && !PRESLEEP[s.kind] && tm(s) >= ou && tm(s) < lim);
+    if (!wake) { wake = { id: 'up', kind: 'wake', title: 'Up', cat: 'sleep', t: '00:00' }; out.push(wake); }
+    put(wake, nu);
+    const delta = nu - ou;
+    if (seg.length && tm(seg[seg.length - 1]) + delta <= lim - 15) seg.forEach((s) => put(s, tm(s) + delta));
+    else if (seg.length) {   // less room than the routine has: fit what matters most (the big meal, then skin) into the gaps before work
+      const endX = list.find((s) => tm(s) > nu && (s.kind === 'shift' || PRESLEEP[s.kind]));
+      const endT = endX ? tm(endX) : Math.max(lim, nu + 240);
+      const anc = list.filter((s) => isAnchor(s) && tm(s) < endT && tm(s) >= nu - 30);
+      const busy = anc.map((s, k) => [tm(s), parseT(s.end) != null ? parseT(s.end) : s.list && anc[k + 1] ? tm(anc[k + 1]) : tm(s) + 15]);   // getting ready runs until he leaves
+      const slots = []; let t = nu + 5;
+      while (t + 10 <= endT && slots.length < seg.length) { const hit = busy.find((x) => t + 10 > x[0] && t < x[1]); if (hit) { t = Math.ceil(hit[1] / 5) * 5; continue; } slots.push(t); t += 15; }
+      const rank = (s) => (s.habit === 'meals' ? 0 : s.cat === 'skin' ? 1 : s.cat === 'food' ? 2 : 3);
+      const keep = new Set(seg.slice().sort((x, y) => rank(x) - rank(y) || tm(x) - tm(y)).slice(0, slots.length));
+      seg.forEach((x) => { if (!keep.has(x)) gone.add(x); });
+      seg.filter((x) => keep.has(x)).forEach((x, k) => put(x, slots[k]));
+    }
+  }
+  if (rd.sleep) {
+    const ns = relMin(ds, rd.sleep); let sl = out.find((s) => s.kind === 'sleep');
+    if (sl) { const os = tm(sl); out.filter((s) => PRESLEEP[s.kind] && s !== sl && tm(s) != null).forEach((s) => put(s, ns - (os - tm(s)))); }
+    else { sl = { id: 'sleep', kind: 'sleep', title: 'Sleep', cat: 'sleep', t: '00:00' }; out.push(sl); }
+    put(sl, ns);
+    timed().forEach((s) => { if (!PRESLEEP[s.kind] && !isAnchor(s) && tm(s) >= tm(sl)) gone.add(s); });   // he's asleep by then
+  }
+  if (gone.size) memo['dr' + ds] = Array.from(gone).map((s) => s.title || 'A step');
+  return out.filter((s) => !gone.has(s));
 }
 /* When his day starts: its first step, or earlier if he tapped "I'm up" before that. */
 function dayStart(ds) {
   const k = 'st' + ds; if (memo[k]) return memo[k];
   let m = null;
   rawSteps(ds).forEach((s) => { const t = parseT(s.t); if (t != null && (m == null || t < m)) m = t; });
+  const rd = redayOf(ds); if (rd && rd.up) m = relMin(ds, rd.up);   // he said when he's up
   let d = at(ds, m == null ? 360 : m);
   const w = S.woke ? +S.woke[ds] || 0 : 0;
   if (w && w < d.getTime() && d.getTime() - w < 18 * 36e5) d = new Date(w);
@@ -298,7 +353,7 @@ function calEvents() {   // everything on his calendar that isn't that night's s
   const tm = (m) => (m == null ? undefined : hhmm(clampT(m)));
   return CAL.map((c) => {
     const e = { id: c.id, date: c.date, t: tm(c.start), end: c.start == null ? undefined : tm(c.end), title: c.title, cat: CALCAT[c.kind] || 'todo', note: c.raw ? 'Time: ' + c.raw : '' };
-    e.due = c.kind === 'deadline' || (c.kind === 'school' && DUE_RE.test(c.title));
+    e.due = c.kind === 'deadline' || (c.kind === 'school' && DUE_RE.test(c.title)) || (c.kind === 'money' && !/pay\s?day/i.test(c.title));
     if (c.kind === 'work') {
       const d = workDay(c); const t = typeOf(d);
       if (isWorkT(t)) return null;
@@ -344,7 +399,15 @@ function nightDef(n) {
   const d = ((SK() || {}).nights || {})[n];
   if (n === 'calm') return Object.assign({ id: 'calm', label: 'Calm', short: 'Calm' }, d || {});
   if (n === 'work') return Object.assign({ id: 'work', label: 'Work', short: 'Work', tip: 'No actives on a work night.' }, d || {}, { active: false });
-  return Object.assign({ id: n, label: n || 'Not set', short: n || '–' }, d || {});
+  const o = Object.assign({ id: n, label: n || 'Not set', short: n || '–' }, d || {});
+  if (/^active\s*[a-z0-9]?$/i.test(String(o.label).trim())) o.label = plainNight(n, o);   // never show "Active A" (Angel, Dec 11)
+  return o;
+}
+function plainNight(n, o) {   // name the night by its own active step, like "BHA" or "Strong active"
+  const L = nightLists()[n]; const words = /tret|retin|bha|salicyl|aha|glycol|lactic|acid|exfol|active/i;
+  const st = Array.isArray(L) ? L.find((s) => s && s.name && words.test(s.name) && !/hyaluron/i.test(s.name)) : null;
+  if (st) { const nm = String(st.name).split(/[,(]/)[0].trim(); if (!/^active\s*[a-z0-9]?$/i.test(nm)) return nm; }
+  return o.active ? 'Strong active' : 'Rest';
 }
 const isMask = (ds) => offNight(ds) && (!!S.mask[ds] || (Array.isArray((SK() || {}).masks) && SK().masks.includes(ds)));
 function nightSteps(ds) {
@@ -418,7 +481,7 @@ function evList() {
 function item(ds, id, s, start, end) {
   const key = ds + '|' + id; const push = (S.push[key] || 0) * 6e4;
   const it = {
-    ds, id, key, kind: s.kind || '', cat: s.cat || 'todo', title: s.title || 'Untitled', base: s.title || 'Untitled', note: s.note || '', habit: s.habit || '',
+    ds, id, key, kind: s.kind || '', cat: s.cat || 'todo', fixed: !!s.fixed, title: s.title || 'Untitled', base: s.title || 'Untitled', note: s.note || '', habit: s.habit || '',
     list: Array.isArray(s.list) ? s.list.filter((x) => typeof x === 'string' && x.trim()).slice(0, 20) : null,
     at: new Date(start.getTime() + push), end: end ? new Date(end.getTime() + push) : null, pushed: !!push, allDay: false
   };
@@ -455,6 +518,7 @@ function nowState(D) {
   its.forEach((it, k) => {
     let j = k + 1; while (j < its.length && its[j].at.getTime() <= it.at.getTime()) j++;
     it.winEnd = Math.max(it.end ? it.end.getTime() : 0, j < its.length ? its[j].at.getTime() : end);
+    if (!it.end && it.kind !== 'sleep' && it.kind !== 'wake') it.winEnd = Math.min(it.winEnd, it.at.getTime() + 2 * 36e5);   // a step stays "now" for 2 hours at most, so a long gap shows as free time
   });
   const live = its.filter((it) => !it.done && it.at.getTime() <= n && n < it.winEnd);
   const upcoming = its.filter((it) => !it.done && it.at.getTime() > n);
@@ -524,13 +588,13 @@ const IC = {
   cash: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 10v4M18 10v4"/>'
 };
 const ic = (name, col, size, sw) => '<svg width="' + (size || 20) + '" height="' + (size || 20) + '" viewBox="0 0 24 24" fill="none" stroke="' + (col || 'currentColor') + '" stroke-width="' + (sw || 1.9) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IC[name] || '') + '</svg>';
-const CAT = { skin: ['#c8326c', 'skin'], sleep: ['#5856d6', 'sleep'], food: ['#23803f', 'food'], work: ['#b85400', 'work'], school: ['#0b7593', 'school'], trips: ['#0870ab', 'plane'], social: ['#9b3fc4', 'social'], protected: ['#1c1c1e', 'shield'], todo: ['#6c6c70', 'list'], email: ['#0a6cdf', 'mail'], note: ['#6c6c70', 'chat'], money: ['#8a6a00', 'cash'] };
+const CAT = { skin: ['#ff6fa3', 'skin'], sleep: ['#9e9cff', 'sleep'], food: ['#4cd17a', 'food'], work: ['#ff9f43', 'work'], school: ['#5ac8e0', 'school'], trips: ['#64b5ff', 'plane'], social: ['#d18cf5', 'social'], protected: ['#f2f2f7', 'shield'], todo: ['#a1a1a6', 'list'], email: ['#4aa3ff', 'mail'], note: ['#a1a1a6', 'chat'], money: ['#e8c260', 'cash'] };   // Dec 11: dark theme (Angel), bright enough on near-black
 const cc = (c) => (CAT[c] || CAT.todo)[0];
 const ci = (c) => (CAT[c] || CAT.todo)[1];
-const chev = '<span class="chev">' + ic('chev', '#8e8e93', 14, 2.4) + '</span>';
+const chev = '<span class="chev">' + ic('chev', '#636366', 14, 2.4) + '</span>';
 
 /* ---------- shared pieces ---------- */
-const TITLES = { summary: 'Summary', plan: 'Plan', tell: 'Tell ANGEL', skin: 'Skin', habits: 'Habits', sleep: 'Sleep', trips: 'Trips', browse: 'Browse', brief: 'Wake-up brief', food: 'Food' };
+const TITLES = { summary: 'Summary', plan: 'Plan', tell: 'Tell ANGEL', skin: 'Skin', habits: 'Habits', sleep: 'Sleep', trips: 'Trips', browse: 'Browse', brief: 'Wake-up brief', food: 'Food and steps', weeks: 'Work weeks', reday: 'Change my day' };
 const TOP = ['summary', 'plan', 'habits', 'browse'];
 function head(title, o) {
   o = o || {};
@@ -559,14 +623,14 @@ function bars(vals, opt) {
   const w = opt.w, h = opt.h, n = vals.length, gap = opt.gap == null ? 8 : opt.gap;
   const bw = (w - gap * (n - 1)) / n; const max = opt.max || Math.max(1, ...vals.map((v) => v || 0));
   let s = '<svg class="bars' + (opt.fixed ? '' : ' fluid') + '" viewBox="0 0 ' + w + ' ' + h + '"' + (opt.fixed ? ' width="' + w + '" height="' + h + '"' : '') + ' role="img" aria-label="' + esc(opt.label || '') + '">';
-  s += '<line x1="0" x2="' + w + '" y1="' + (h - 0.5) + '" y2="' + (h - 0.5) + '" stroke="#d8d8dc" stroke-width="1"/>';
+  s += '<line x1="0" x2="' + w + '" y1="' + (h - 0.5) + '" y2="' + (h - 0.5) + '" stroke="#3a3a3c" stroke-width="1"/>';
   vals.forEach((v, k) => {
     if (v == null || v <= 0) return;
     const bh = Math.max(3, Math.min(h - 2, (v / max) * (h - 2))); const x = k * (bw + gap); const y = h - 1 - bh; const r = Math.min(4, bw / 2, bh);
     s += '<path d="M' + x.toFixed(1) + ' ' + (h - 1) + 'V' + (y + r).toFixed(1) + 'Q' + x.toFixed(1) + ' ' + y.toFixed(1) + ' ' + (x + r).toFixed(1) + ' ' + y.toFixed(1) +
       'H' + (x + bw - r).toFixed(1) + 'Q' + (x + bw).toFixed(1) + ' ' + y.toFixed(1) + ' ' + (x + bw).toFixed(1) + ' ' + (y + r).toFixed(1) + 'V' + (h - 1) + 'Z" fill="' + opt.color + '"' + (k === opt.hi ? '' : ' fill-opacity="' + (opt.dim || 0.4) + '"') + '/>';
   });
-  if (opt.goal) { const gy = (h - 1 - (opt.goal / max) * (h - 2)).toFixed(1); s += '<line x1="0" x2="' + w + '" y1="' + gy + '" y2="' + gy + '" stroke="#1c1c1e" stroke-opacity=".45" stroke-width="1" stroke-dasharray="3 3"/>'; }
+  if (opt.goal) { const gy = (h - 1 - (opt.goal / max) * (h - 2)).toFixed(1); s += '<line x1="0" x2="' + w + '" y1="' + gy + '" y2="' + gy + '" stroke="#f2f2f7" stroke-opacity=".45" stroke-width="1" stroke-dasharray="3 3"/>'; }
   return s + '</svg>';
 }
 function weekOf(ds) { const d = parseYmd(ds); const mon = addDays(d, -((d.getDay() + 6) % 7)); return range(7).map((k) => ymd(addDays(mon, k))); }
@@ -584,11 +648,12 @@ function scrSummary() {
   }
   const shown = st.cur || st.upcoming[0];
   const allDay = items(D).filter((i) => i.allDay && !i.done);
-  const nx = allDay.concat(st.upcoming.filter((i) => i !== shown).slice(0, 4));
-  if (nx.length) h += '<h2>Up next</h2><ul class="card list" aria-label="Up next">' + nx.map((i) => row(i)).join('') + '</ul>';
+  const rest = st.upcoming.filter((i) => i !== shown);
+  const nx = allDay.map((i) => row(i)).concat(withFree(shown ? [shown].concat(rest) : rest, shown ? null : now().getTime()).filter((x) => x !== shown).map((x) => (x.free ? freeRow(x) : row(x))));   // Dec 11: the rest of the day, all of it, in order, with the free time between
+  h += redayCard(D);
+  if (nx.length) h += '<h2>Rest of today</h2><ul class="card list" aria-label="Rest of today">' + nx.join('') + '</ul>';
   h += todoCard();
-  h += '<h2>Pinned</h2><div class="stack">' + briefPin(D) + sleepPin(D) + skinPin(D) + habitsPin(D) + workPin(D) + '</div>';
-  h += comingUp(D);
+  h += '<details class="more-card" data-more' + (T.moreOpen ? ' open' : '') + '><summary>More: sleep, skin, habits, work, coming up</summary><div class="stack">' + briefPin(D) + sleepPin(D) + skinPin(D) + habitsPin(D) + workPin(D) + '</div>' + comingUp(D) + '</details>';
   return h;
 }
 function itemBody(it) {
@@ -629,10 +694,11 @@ function nowCard(D, st) {
   const kick = !isNow ? 'NEXT · ' + fmtTime(it.at) + ' · ' + until(it.at).toUpperCase() : it.kind === 'shift' && it.end ? 'ON SHIFT · UNTIL ' + fmtTime(it.end) : 'NOW · ' + fmtTime(it.at);
   const k = ' data-key="' + esc(it.key) + '"';
   let btns = '';
-  if (it.kind === 'sleep') btns = btn('sleep', 'Going to sleep', k, true) + btn('push', 'Push 15 min', k);
+  if (it.kind === 'sleep') btns = btn('sleep', 'Going to sleep', k, true) + btn('push', 'Push 15 min', k) + '<a class="btn" href="#reday">Change time</a>';
   else if (it.kind === 'wake') btns = btn('up', 'I’m up', k, true) + (isNow ? btn('push', 'Push 15 min', k) : btn('sleep', 'Going to sleep'));
-  else if (it.kind !== 'shift') btns = btn('done', 'Done', k, true) + btn('push', 'Push 15 min', k);
-  const body = itemBody(it);
+  else if (it.kind !== 'shift') btns = btn('done', 'Done', k, true) + btn('push', 'Push 15 min', k) + btn('skip', 'Didn’t do it', k);
+  const freeM = !isNow && !S.sleeping ? Math.round((it.at - n) / 6e4) : 0;
+  const body = (freeM >= 60 ? 'You’re free until then. ' : '') + itemBody(it);
   return stale + '<section class="card' + (stale ? ' gap' : ' first') + '" aria-label="Now">' +
     '<button type="button" class="nowOpen" data-act="open" data-key="' + esc(it.key) + '" data-k="o-now">' +
     '<span class="kicker" style="color:' + (isNow ? 'var(--tint)' : 'var(--ink2)') + '"><span class="kdot"></span>' + esc(kick) + '</span>' +
@@ -676,7 +742,7 @@ function sleepPin(D) {
 function skinStrip(D, days) {
   return '<div class="strip" role="img" aria-label="' + esc('Skin nights: ' + days.map((d) => DOW[parseYmd(d).getDay()] + ' ' + nightDef(nightOf(d)).label + (d === D ? ' (tonight)' : '')).join(', ')) + '">' + days.map((d) => {
     const n = nightOf(d); const nd = nightDef(n); const filled = nd.active || n === 'calm';
-    const bg = filled ? hex(nd.bg, n === 'calm' ? '#e3f1e8' : '#fbe7ef') : '#fff';
+    const bg = filled ? (n === 'calm' ? 'rgba(76,209,122,.18)' : 'rgba(255,111,163,.2)') : 'transparent';
     return '<span class="' + (d === D ? 'today' : '') + '" style="background:' + bg + (filled ? ';border-color:transparent' : '') + '"><span class="l">' + letter(d) + '</span><b' + (filled ? '' : ' class="soft"') + '>' + esc(nd.short || nd.label) + '</b></span>';
   }).join('') + '</div>';
 }
@@ -690,23 +756,23 @@ function habitsPin(D) {
   const H = habits(); if (!H.length) return '';
   const done = H.filter((x) => hDone(x, D)).length;
   const nxt = nowState(D).upcoming.find((i) => i.habit);
-  return '<a href="#habits" class="card pin">' + pinHead('habits', '#1c1c1e', 'Habits', 'Today') +
+  return '<a href="#habits" class="card pin">' + pinHead('habits', '#f2f2f7', 'Habits', 'Today') +
     '<div class="split"><div class="num metric">' + done + '<small> of ' + H.length + ' done</small></div><div class="segs" role="img" aria-label="' + done + ' of ' + H.length + ' habits done">' +
-    H.map((x) => '<span style="background:' + (hDone(x, D) ? '#1c1c1e' : '#e5e5ea') + '"></span>').join('') + '</div></div>' +
+    H.map((x) => '<span style="background:' + (hDone(x, D) ? '#f2f2f7' : '#3a3a3c') + '"></span>').join('') + '</div></div>' +
     (nxt ? '<div class="cap">Next: ' + esc(nxt.title.charAt(0).toLowerCase() + nxt.title.slice(1)) + ' at ' + esc(fmtTime(nxt.at)) + '</div>' : '') + '</a>';
 }
 function typeStrip(D, days) {
   return '<div class="strip" role="img" aria-label="' + esc(days.map((d) => DOW[parseYmd(d).getDay()] + ' ' + typeShort(d) + (d === D ? ' (today)' : '')).join(', ')) + '">' + days.map((d) => {
     const t = typeOf(d); let st = '';
-    if (isWorkT(t)) st = 'background:#fdecdc;border-color:transparent'; else if (isOpenT(t)) st = 'border:1.5px dashed #e36a00'; else if (isProtT(t)) st = 'background:#1c1c1e;border-color:transparent;color:#fff';
-    const lab = isProtT(t) ? '<b>' + ic(tripOn(d) ? 'plane' : 'shield', '#fff', 16, 2.2) + '<span class="sr">' + esc(typeShort(d)) + '</span></b>' : '<b' + (isWorkT(t) || isOpenT(t) ? '' : ' class="soft"') + '>' + esc(typeShort(d)) + '</b>';
+    if (isWorkT(t)) st = 'background:rgba(255,159,67,.2);border-color:transparent'; else if (isOpenT(t)) st = 'border:1.5px dashed #ff9f43'; else if (isProtT(t)) st = 'background:#f2f2f7;border-color:transparent;color:#000';
+    const lab = isProtT(t) ? '<b>' + ic(tripOn(d) ? 'plane' : 'shield', '#000', 16, 2.2) + '<span class="sr">' + esc(typeShort(d)) + '</span></b>' : '<b' + (isWorkT(t) || isOpenT(t) ? '' : ' class="soft"') + '>' + esc(typeShort(d)) + '</b>';
     return '<span class="' + (d === D ? 'today' : '') + (isProtT(t) ? ' inv' : '') + '" style="' + st + '"><span class="l">' + letter(d) + '</span>' + lab + '</span>';
   }).join('') + '</div>';
 }
 function workPin(D) {
   const wk = weekOf(D); const shifts = wk.filter((d) => isWorkT(typeOf(d))).length;
   const open = wk.filter((d) => d >= D && isOpenT(typeOf(d)));
-  return '<a href="#plan" class="card pin">' + pinHead('work', '#e36a00', 'Work and pickups', 'This week') +
+  return '<a href="#plan" class="card pin">' + pinHead('work', '#ff9f43', 'Work and pickups', 'This week') +
     '<div class="num metric">' + shifts + '<small> ' + (shifts === 1 ? 'shift' : 'shifts') + '</small></div>' +
     '<div class="cap">' + (open.length ? 'Open for pickups: ' + esc(listJoin(open.map((d) => DOW[parseYmd(d).getDay()].slice(0, 3)))) : 'No open days left this week') + '</div>' + typeStrip(D, wk) + '</a>';
 }
@@ -825,9 +891,92 @@ function logMeal(ds, key, text) {
   if (it) { S.done[it.key] = S.done[it.key] > 0 ? S.done[it.key] : Date.now(); if (it.habit) S.done[it.ds + '|h:' + it.habit] = S.done[it.ds + '|h:' + it.habit] || Date.now(); }
   queue('meal', { id: m.id, day: ds, meal: m.title || 'Food', text, at: new Date(m.at).toISOString() });
 }
+/* ---------- Dec 11, Angel: food and weight that give something back, not just hold info ---------- */
+function weekRecap(D) {
+  const days = range(7).map((k) => shift(D, -k));
+  let planned = 0, onTime = 0, late = 0, skipped = 0, missed = 0;
+  days.forEach((d) => items(d).filter((i) => i.cat === 'food' && !i.event).forEach((it) => {
+    if (d === D && it.at > now()) return;   // not due yet
+    planned++; const v = S.done[it.key] || (it.habit ? S.done[d + '|h:' + it.habit] : 0);
+    if (v === -1) skipped++; else if (v) { if (typeof v === 'number' && v > 1 && v - it.at.getTime() > 90 * 6e4) late++; else onTime++; } else missed++;
+  }));
+  const logged = S.meals.filter((m) => days.includes(m.ds)).length;
+  const quiet = days.filter((d) => d !== D && !S.meals.some((m) => m.ds === d)).length;
+  let read = '';
+  if (!planned && !logged) read = 'Nothing to go on yet. Log a meal or two and this fills in.';
+  else if (missed + skipped > planned / 2) read = 'More than half your meals got skipped or missed this week. Your big meal before work is the one to protect.';
+  else if (late > onTime) read = 'You’re eating, just late. Pushing meals back stacks up, so try eating when the app says.';
+  else if (quiet >= 3) read = 'Meals are mostly on track, but ' + quiet + ' days have nothing logged, so there’s not much to judge.';
+  else read = 'Solid week. Meals mostly on time and logged.';
+  return '<section class="card" aria-label="This week"><div class="kicker" style="color:' + cc('food') + '"><span class="kdot"></span>THIS WEEK</div>' +
+    '<div class="wkstats"><span><b class="num">' + logged + '</b>logged</span><span><b class="num">' + onTime + '</b>on time</span><span><b class="num">' + late + '</b>late</span><span><b class="num">' + (missed + skipped) + '</b>missed</span></div>' +
+    '<p class="body ink">' + esc(read) + '</p></section>';
+}
+function weightLine(pts) {   // a small trend line, last 30 days
+  if (pts.length < 2) return '';
+  const w = 320, h = 70, lo = Math.min(...pts.map((p) => p.lb)) - 1, hi = Math.max(...pts.map((p) => p.lb)) + 1;
+  const t0 = parseYmd(pts[0].ds).getTime(), t1 = Math.max(t0 + 864e5, parseYmd(pts[pts.length - 1].ds).getTime());
+  const xy = pts.map((p) => [((parseYmd(p.ds).getTime() - t0) / (t1 - t0)) * (w - 8) + 4, h - 6 - ((p.lb - lo) / (hi - lo)) * (h - 12)]);
+  const d = xy.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1)).join(' ');
+  const last = xy[xy.length - 1];
+  return '<svg class="wline" viewBox="0 0 ' + w + ' ' + h + '" role="img" aria-label="Weight, last 30 days"><path d="' + d + '" fill="none" stroke="' + cc('food') + '" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<circle cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="4.5" fill="' + cc('food') + '"/></svg>';
+}
+function stepsCard(D) {   // his daily steps (Dec 11: he wants daily feedback on meals and steps)
+  const L = (S.steps || []); const byDay = {}; L.forEach((p) => { byDay[p.ds] = p.n; });
+  const days = range(7).map((k) => shift(D, k - 6)); const vals = days.map((d) => byDay[d]);
+  const got = vals.filter((v) => v != null); const avg = got.length ? Math.round(got.reduce((a, b) => a + b, 0) / got.length) : null;
+  const goal = P && +P.stepsGoal > 0 ? +P.stepsGoal : null; const t = byDay[D];
+  const max = Math.max(goal || 0, ...got, 1);
+  const bars = '<div class="sbars" role="img" aria-label="Steps, last 7 days">' + days.map((d, i) => {
+    const v = vals[i]; const hgt = v == null ? 0 : Math.max(4, Math.round(v / max * 64));
+    return '<span class="sbar' + (d === D ? ' now' : '') + '"><i style="height:' + hgt + 'px' + (goal && v >= goal ? ';background:' + cc('food') : '') + '"></i><b>' + esc(DOW[parseYmd(d).getDay()].charAt(0)) + '</b></span>';
+  }).join('') + '</div>';
+  const fmt = (n) => Math.round(n).toLocaleString('en-US');
+  let read = 'Log today’s steps and I’ll show you your week. Luma looks at them with your meals.';
+  if (t != null && goal) read = t >= goal ? 'You hit your ' + fmt(goal) + ' today.' : fmt(goal - t) + ' to go for your ' + fmt(goal) + ' today.';
+  else if (t != null && avg != null && got.length > 1) read = t >= avg ? 'Above your 7-day average of ' + fmt(avg) + '.' : 'Under your 7-day average of ' + fmt(avg) + '. A walk on your break would close it.';
+  else if (t != null) read = 'Logged. A few more days and you’ll see your week here.';
+  return '<section class="card" aria-label="Steps"><div class="ch2"><span class="t">Steps</span><span class="r">' + (avg != null ? 'Avg ' + esc(fmt(avg)) : '') + '</span></div>' +
+    (t != null ? '<div class="num metric">' + esc(fmt(t)) + '<small> today</small></div>' : '') + bars +
+    '<p class="body ink">' + esc(read) + '</p>' +
+    '<form class="wform" data-form="steps" autocomplete="off"><label class="sr" for="sIn">Today’s steps</label><input id="sIn" type="number" inputmode="numeric" step="1" min="0" max="100000" placeholder="Steps from your Health app" data-k="s-in"><button type="submit" class="btn primary">Log</button></form>' +
+    '<p class="nt" data-msg></p></section>';
+}
+function weightCard(D) {
+  const W = (S.weights || []).slice().sort((a, b) => (a.ds < b.ds ? -1 : 1));
+  const last = W[W.length - 1];
+  const wk = W.filter((p) => p.ds <= shift(D, -6)).pop();
+  const month = W.filter((p) => p.ds > shift(D, -30));
+  let read = 'Log your weight and I’ll show you the trend.';
+  if (last && wk && last !== wk) {
+    const ch = Math.round((last.lb - wk.lb) * 10) / 10;
+    read = ch < -2.5 ? 'Down ' + -ch + ' lb in a week. That’s fast, so make sure you’re still eating your meals.' :
+      ch < 0 ? 'Down ' + -ch + ' lb from a week ago. That’s the right direction, keep it steady.' :
+      ch === 0 ? 'Same as a week ago. Weight jumps around day to day, so watch the line, not one number.' :
+      'Up ' + ch + ' lb from a week ago. One week isn’t a trend. Check your week above for skipped or late meals.';
+  } else if (last) read = 'Logged. Weigh in again in a few days and I can show you which way it’s going.';
+  return '<section class="card" aria-label="Weight"><div class="ch2"><span class="t">Weight</span><span class="r">' + (last ? esc(dShort(last.ds)) : '') + '</span></div>' +
+    (last ? '<div class="num metric">' + esc(String(last.lb)) + '<small> lb</small></div>' : '') + weightLine(month) +
+    '<p class="body ink">' + esc(read) + '</p>' +
+    '<form class="wform" data-form="weight" autocomplete="off"><label class="sr" for="wIn">Today’s weight in pounds</label><input id="wIn" type="number" inputmode="decimal" step="0.1" min="60" max="700" placeholder="Today’s weight" data-k="w-in"><button type="submit" class="btn primary">Log</button></form>' +
+    '<p class="nt" data-msg></p></section>';
+}
+function lumaFood(D) {   // Luma's daily take on his meals and steps (his call, Dec 11), from the plan file's foodReview
+  const r = P.foodReview && typeof P.foodReview === 'object' ? P.foodReview : null;
+  const txt = r && typeof r.text === 'string' ? r.text.trim().slice(0, 1200) : '';
+  const tips = r && Array.isArray(r.tips) ? r.tips.filter((x) => typeof x === 'string' && x.trim()).slice(0, 5) : [];
+  if (!txt && !tips.length) return '<section class="card" aria-label="Luma’s take"><div class="kicker" style="color:' + cc('note') + '"><span class="kdot"></span>LUMA’S TAKE</div><p class="body">Luma goes over your meals and steps every day. Her first take shows up here.</p></section>';
+  const rd = typeof r.day === 'string' && parseYmd(r.day) ? r.day : (r.updated && !isNaN(new Date(r.updated)) ? ymd(new Date(r.updated)) : '');
+  const when = !rd ? '' : rd === D ? 'Today' : rd === shift(D, -1) ? 'Yesterday' : dShort(rd);
+  return '<section class="card" aria-label="Luma’s take"><div class="kicker" style="color:' + cc('social') + '"><span class="kdot"></span>LUMA’S TAKE' + (when ? ' · ' + esc(when.toUpperCase()) : '') + '</div>' +
+    (txt ? '<p class="body ink">' + esc(txt) + '</p>' : '') +
+    (tips.length ? '<ul class="tips">' + tips.map((t) => '<li>' + esc(t.trim().slice(0, 200)) + '</li>').join('') + '</ul>' : '') + '</section>';
+}
 function scrFood() {
   const D = today(); const fs = items(D).filter((i) => i.cat === 'food');
-  let h = head('Food', { back: true, sub: 'Tap a meal to log what you ate.' }) + '<div class="sheetBody first">';
+  let h = head('Food and steps', { back: true, sub: 'Log your meals and steps. Luma gives you feedback every day.' }) + '<div class="sheetBody first">';
+  h += lumaFood(D) + stepsCard(D) + weekRecap(D) + weightCard(D);
   if (fs.length) {
     h += '<ul class="card list" aria-label="Today">' + fs.map((it) => {
       const ms = S.meals.filter((m) => m.key === it.key);
@@ -865,7 +1014,7 @@ function sheetFor(it) {
     body = (list === 'night' && nightOf(it.ds) ? cap(nl(nightDef(nightOf(it.ds)).label)) + ' night' + (isMask(it.ds) ? ' + mask' : '') + '. ' : '') + itemBody(it);
     main = '<section class="card">' + (steps.length ? skinList(it.ds, list, steps).replace('class="checks"', 'class="checks flush"') : '<p class="body tight">Your steps show up here once Luma puts your routine in the plan.</p>') + '</section>' +
       (SK() ? linkCard('#skin', 'skin', 'skin', 'Your whole routine', 'Every night, this week, and a calm night if your skin’s irritated') : '');
-    if (!steps.length) { undo = true; if (live && !it.done) btns = btn('done', 'Done', k, true) + btn('push', 'Push 15 min', k); }
+    if (!steps.length) { undo = true; if (live && !it.done) btns = btn('done', 'Done', k, true) + btn('push', 'Push 15 min', k) + btn('skip', 'Didn’t do it', k); }
   } else if (it.cat === 'food') {
     body = it.note;
     main = mealPart(it); foot = syncLine('meals');
@@ -887,22 +1036,80 @@ function sheetFor(it) {
     body = it.note; main = factList(facts, 'Shift');
   } else if (it.kind === 'sleep') {
     body = itemBody(it);
-    if (live && !it.done && !S.sleeping) btns = btn('sleep', 'Going to sleep', k, true) + btn('push', 'Push 15 min', k);
+    if (live && !it.done && !S.sleeping) btns = btn('sleep', 'Going to sleep', k, true) + btn('push', 'Push 15 min', k) + '<a class="btn" href="#reday">Change time</a>';
     after = linkCard('#sleep', 'sleep', 'sleep', 'Your sleep log', 'The last 14 days, and add a night you missed');
   } else {
     body = itemBody(it);
     if (it.kind === 'free') after = linkCard('#tell', 'chat', 'social', 'Making plans?', 'Tell ANGEL and it checks them against your shifts.');
-    if (live && !it.done) btns = btn('done', 'Done', k, true) + btn('push', 'Push 15 min', k);
+    if (live && !it.done) btns = btn('done', 'Done', k, true) + btn('push', 'Push 15 min', k) + btn('skip', 'Didn’t do it', k);
     undo = true;
   }
   if (it.done && undo) btns = btn('undone', 'Mark as not done', k);
   const col = cc(it.cat);
   return '<div class="kicker" style="color:' + col + '"><span class="kdot"></span>' + esc(kick.toUpperCase()) + '</div>' +
     '<h2 id="sheetTitle" class="sheetH" tabindex="-1">' + esc(title) + '</h2>' + (body ? '<p class="body">' + esc(body) + '</p>' : '') +
-    (it.done && it.kind !== 'wake' ? '<p class="status">' + ic('check', '#23803f', 18, 2.8) + (S.done[it.key] === -1 ? 'Skipped' : 'Done') + '</p>' : '') +
+    (it.done && it.kind !== 'wake' ? '<p class="status">' + ic('check', '#30d158', 18, 2.8) + (S.done[it.key] === -1 ? 'Skipped' : 'Done') + '</p>' : '') +
     '<div class="sheetBody">' + lead + main + (btns ? '<div class="btns">' + btns + '</div>' : '') + (foot ? '<p class="foot">' + esc(foot) + '</p>' : '') + after + '</div>';
 }
 function closeSheet() { if (!T.sheet) return; T.refocus = T.sheetFrom; T.sheet = null; T.sheetFrom = null; T.sheetNew = false; }
+
+/* ---------- free time and "Change my day" ---------- */
+// Dec 11, Angel: "real gaps like that" — the time between things, shown as free time. A step without an end takes
+// about 15 minutes; nothing's free while he's on shift or asleep.
+function withFree(list, from) {
+  const out = []; let busy = from == null ? null : from;
+  list.forEach((i) => {
+    if (i.allDay) { out.push(i); return; }
+    if (busy != null && !i.done && i.at.getTime() > busy) { const g = Math.round((i.at.getTime() - busy) / 6e4); if (g >= 60) out.push({ free: true, from: busy, to: i.at.getTime(), min: g }); }
+    out.push(i);
+    const till = i.kind === 'sleep' ? Infinity : i.end ? i.end.getTime() : i.at.getTime() + 15 * 6e4;
+    busy = busy == null ? till : Math.max(busy, till);
+  });
+  return out;
+}
+function freeRow(x) { return '<li class="free"><span class="dot ring"></span><span class="grow">Free time<span class="nt">' + esc(fmtTime(new Date(x.from)) + ' to ' + fmtTime(new Date(x.to))) + '</span></span><span class="time num">' + esc(dur(x.min)) + '</span></li>'; }
+function whenAbs(ms) { const d = new Date(ms); const n = now(); const k = dayDiff(n, d); return fmtTime(d) + (k === 0 ? ' today' : k === 1 ? ' tomorrow' : k === -1 ? ' yesterday' : ' ' + DOW[d.getDay()]); }
+function redayNear(D) { return [shift(D, -1), D, shift(D, 1)].filter((d) => redayOf(d)); }
+function redayText(D) {
+  const parts = [];
+  redayNear(D).forEach((d) => { const r = redayOf(d); if (r.sleep) parts.push({ t: r.sleep, s: 'sleep at ' + whenAbs(r.sleep) }); if (r.up) parts.push({ t: r.up, s: 'up at ' + whenAbs(r.up) }); });
+  parts.sort((a, b) => a.t - b.t);
+  return cap(listJoin(parts.map((p) => p.s)));
+}
+function redayCard(D) {
+  const on = redayNear(D).length;
+  return linkCard('#reday', 'sleep', 'sleep', on ? 'Your day’s changed' : 'Change my day', on ? redayText(D) + '. Tap to change it again.' : 'Sleeping or getting up at another time? Your day moves around work.');
+}
+const hhIn = (d) => (d ? pad(d.getHours()) + ':' + pad(d.getMinutes()) : '');
+function scrReday() {
+  const D = today(); const n = now();
+  const started = n >= dayStart(D);
+  const sl = items(started ? D : shift(D, -1)).find((i) => i.kind === 'sleep');
+  const up = dayStart(started ? shift(D, 1) : D);
+  const sv = sl && sl.at > new Date(n.getTime() - 36e5) ? hhIn(sl.at) : '', uv = hhIn(up);
+  let h = head('Change my day', { back: true, sub: 'Tell me when you’re sleeping and getting up. Work, feeding your dog and other fixed things stay put, and the rest moves around them.' }) + '<div class="sheetBody first">';
+  h += '<form class="card sleepForm" data-form="reday" autocomplete="off"><div class="two">' +
+    '<label>Going to sleep<input type="time" name="s" value="' + esc(sv) + '" data-was="' + esc(sv) + '" data-k="rd-s"></label>' +
+    '<label>Getting up<input type="time" name="u" value="' + esc(uv) + '" data-was="' + esc(uv) + '" data-k="rd-u"></label></div>' +
+    '<button type="submit" class="btn primary">Rebuild my day</button><p class="nt" data-msg>' + esc(T.redayMsg || '') + '</p></form>';
+  T.redayMsg = '';
+  const near = redayNear(D);
+  if (near.length) h += '<section class="card"><p class="body tight">' + esc(redayText(D) + '.') + '</p><div class="btns">' + btn('unreday', 'Back to my usual routine') + '</div></section>';
+  const dropped = [D, shift(D, 1)].map((d) => memo['dr' + d] || []).reduce((a, b) => a.concat(b), []);
+  // the rest of today, then the next day from when he's up
+  const show = (ds, label, from) => {
+    const its = items(ds).filter((i) => !i.allDay && (from == null || (i.end || i.at).getTime() >= from));
+    if (!its.length) return '';
+    return '<h2>' + esc(label) + '</h2><section class="card"><ul class="tl">' + withFree(its).map((i) => i.free
+      ? '<li class="free"><span class="num tt">' + esc(fmtTime(new Date(i.from))) + '</span><span class="dot ring"></span><span class="grow">Free time<span class="nt">' + esc(dur(i.min)) + ', until ' + esc(fmtTime(new Date(i.to))) + '</span></span></li>'
+      : '<li class="' + (i.done ? 'done' : '') + '"><span class="num tt">' + esc(fmtTime(i.at)) + '</span><span class="dot" style="background:' + cc(i.cat) + '"></span><span class="grow">' + esc(i.title) + (i.kind === 'shift' && i.end ? '<span class="nt">Until ' + esc(fmtTime(i.end)) + '</span>' : '') + '</span></li>').join('') + '</ul></section>';
+  };
+  h += show(D, 'Rest of today', n.getTime());
+  const nx = shift(D, 1);
+  h += show(nx, 'When you’re up at ' + fmtTime(dayStart(nx)) + ', ' + DOW[dayStart(nx).getDay()], null);
+  if (dropped.length) h += '<p class="body small">Off the plan this time, since you’ll be asleep or there’s no room: ' + esc(listJoin(dropped)) + '.</p>';
+  return h + '</div>';
+}
 
 /* ---------- Plan ---------- */
 function scrPlan() {
@@ -915,28 +1122,28 @@ function scrPlan() {
     '<div class="grid7 wk" aria-hidden="true">' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => '<span>' + x + '</span>').join('') + '</div><div class="grid7 days">' +
     days.map((d) => {
       const t = typeOf(d); let mk = '';
-      if (tripOn(d)) mk = ic('plane', cc('trips'), 12, 2.2); else if (isProtT(t)) mk = '<svg width="11" height="11" viewBox="0 0 24 24" fill="#1c1c1e" aria-hidden="true"><path d="' + 'M12 2l8 3.4v6.1c0 5-3.4 9-8 10.5-4.6-1.5-8-5.5-8-10.5V5.4z' + '"/></svg>';
+      if (tripOn(d)) mk = ic('plane', cc('trips'), 12, 2.2); else if (isProtT(t)) mk = '<svg width="11" height="11" viewBox="0 0 24 24" fill="#f2f2f7" aria-hidden="true"><path d="' + 'M12 2l8 3.4v6.1c0 5-3.4 9-8 10.5-4.6-1.5-8-5.5-8-10.5V5.4z' + '"/></svg>';
       else if (isWorkT(t)) mk = '<span class="mdot"></span>'; else if (isOpenT(t)) mk = '<span class="mring"></span>';
       const cls = 'day' + (d === D ? ' today' : '') + (d < D ? ' past' : '');
       return '<button type="button" class="' + cls + '" data-act="pick" data-d="' + d + '" aria-pressed="' + (d === sel) + '" aria-label="' + esc(dLong(d) + ', ' + typeShort(d) + (d === D ? ', today' : '')) + '"><span class="n">' + parseYmd(d).getDate() + '</span><span class="mk">' + mk + '</span></button>';
     }).join('') + '</div></section>' +
-    '<div class="legend" aria-hidden="true"><span><span class="mdot"></span>Work</span><span><span class="mring"></span>Open for pickups</span><span>' + '<svg width="11" height="11" viewBox="0 0 24 24" fill="#1c1c1e"><path d="M12 2l8 3.4v6.1c0 5-3.4 9-8 10.5-4.6-1.5-8-5.5-8-10.5V5.4z"/></svg>' + 'Protected</span></div>';
+    '<div class="legend" aria-hidden="true"><span><span class="mdot"></span>Work</span><span><span class="mring"></span>Open for pickups</span><span>' + '<svg width="11" height="11" viewBox="0 0 24 24" fill="#f2f2f7"><path d="M12 2l8 3.4v6.1c0 5-3.4 9-8 10.5-4.6-1.5-8-5.5-8-10.5V5.4z"/></svg>' + 'Protected</span></div>';
   h += dayCard(sel);
   const open = openDays(D, 14); const big = bigDays(D, 30);
   h += '<h2>Open for pickups</h2><section class="card"><p class="body tight">' + (open.length ? esc(listJoin(open.map(dShort))) + '. Tell ANGEL when you pick one up.' : 'Nothing open in the next two weeks.') + '</p></section>';
-  if (big.length) h += '<h2>Protected</h2><ul class="card list">' + big.slice(0, 4).map((x) => '<li><span class="dot" style="background:' + (x.trip ? cc('trips') : '#1c1c1e') + '"></span><span class="grow">' + esc(x.title) + '</span><span class="time">' + esc(dShort(x.ds)) + '</span></li>').join('') + '</ul>';
+  if (big.length) h += '<h2>Protected</h2><ul class="card list">' + big.slice(0, 4).map((x) => '<li><span class="dot" style="background:' + (x.trip ? cc('trips') : '#f2f2f7') + '"></span><span class="grow">' + esc(x.title) + '</span><span class="time">' + esc(dShort(x.ds)) + '</span></li>').join('') + '</ul>';
   return h;
 }
 function dayCard(ds) {
   const t = typeOf(ds); const td = tdef(t); const its = items(ds); const o = override(ds);
-  let chipSt = 'background:#efeff4;color:#4a4a4f';
-  if (isWorkT(t)) chipSt = 'background:#fdecdc;color:#b85400'; else if (isOpenT(t)) chipSt = 'background:#fff4ea;color:#b85400'; else if (isProtT(t)) chipSt = 'background:#1c1c1e;color:#fff';
+  let chipSt = 'background:#2c2c2e;color:#d1d1d6';
+  if (isWorkT(t)) chipSt = 'background:rgba(255,159,67,.2);color:#ffb36b'; else if (isOpenT(t)) chipSt = 'background:rgba(255,159,67,.1);color:#ffb36b'; else if (isProtT(t)) chipSt = 'background:#f2f2f7;color:#000';
   const rule = (o && o.rule) || td.rule || '';
   return '<section class="card gap" aria-live="polite"><div class="ch2"><h2 class="in">' + esc(dLong(ds)) + '</h2><span class="chip-s" style="' + chipSt + '">' + esc(dayTitle(ds)) + '</span></div>' +
     (rule ? '<p class="body">' + esc(rule) + '</p>' : '') +
-    (its.length ? '<ul class="tl">' + its.map((i) => '<li class="tap' + (i.done ? ' done' : '') + '"><button type="button" class="rowbtn tlb" data-act="open" data-key="' + esc(i.key) + '" data-k="o-' + esc(i.key) + '">' +
+    (its.length ? '<ul class="tl">' + its.filter((i) => i.allDay).concat(withFree(its.filter((i) => !i.allDay))).map((i) => i.free ? '<li class="free"><span class="num tt">' + esc(fmtTime(new Date(i.from))) + '</span><span class="dot ring"></span><span class="grow">Free time<span class="nt">' + esc(dur(i.min)) + ', until ' + esc(fmtTime(new Date(i.to))) + '</span></span></li>' : '<li class="tap' + (i.done ? ' done' : '') + '"><button type="button" class="rowbtn tlb" data-act="open" data-key="' + esc(i.key) + '" data-k="o-' + esc(i.key) + '">' +
       '<span class="num tt">' + esc(i.allDay ? 'All day' : fmtTime(i.at)) + '</span><span class="dot" style="background:' + cc(i.cat) + '"></span><span class="grow">' + esc(i.title) +
-      (i.kind === 'shift' && i.end ? '<span class="nt">Until ' + esc(fmtTime(i.end)) + '</span>' : '') + (i.mine ? ' <span class="mine">added</span>' : '') + '</span>' + (i.done ? '<span class="sr">done</span>' + ic('check', '#23803f', 18, 2.6) : '') + chev + '</button></li>').join('') + '</ul>' : '<p class="body">Nothing planned.</p>') + '</section>';
+      (i.kind === 'shift' && i.end ? '<span class="nt">Until ' + esc(fmtTime(i.end)) + '</span>' : '') + (i.mine ? ' <span class="mine">added</span>' : '') + '</span>' + (i.done ? '<span class="sr">done</span>' + ic('check', '#30d158', 18, 2.6) : '') + chev + '</button></li>').join('') + '</ul>' : '<p class="body">Nothing planned.</p>') + '</section>';
 }
 
 /* ---------- Tell ANGEL ---------- */
@@ -1133,7 +1340,7 @@ function scrTell() {
   h += '<div class="chips" aria-label="Try one">' + examples().map((x) => '<button type="button" class="chip" data-act="chip" data-text="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>';
   const r = T.tell;
   if (r) {
-    const tone = { ok: ['#23803f', '#e6f4ea'], warn: ['#b85400', '#fdf0e4'], info: ['#4a4a4f', '#efeff4'] }[r.tone] || ['#4a4a4f', '#efeff4'];
+    const tone = { ok: ['#30d158', 'rgba(48,209,88,.15)'], warn: ['#ffb36b', 'rgba(255,159,67,.16)'], info: ['#d1d1d6', '#2c2c2e'] }[r.tone] || ['#d1d1d6', '#2c2c2e'];
     h += '<section class="card gap result" role="status"><span class="tag" style="color:' + tone[0] + ';background:' + tone[1] + '">' + esc(String(r.tag).toUpperCase()) + '</span>' +
       '<div class="big">' + esc(r.title) + '</div>' + (r.body ? '<p class="body">' + esc(r.body) + '</p>' : '') +
       (r.days ? '<div class="chips">' + r.days.map((d) => '<button type="button" class="chip" data-act="pickday" data-d="' + d + '">' + esc(dName(d)) + '</button>').join('') + '</div>' : '') +
@@ -1148,7 +1355,7 @@ function scrTell() {
 function skinList(ds, list, steps) {
   const hk = ds + '|h:' + skinHabit(list); const all = !!S.done[hk];
   return '<ul class="checks">' + steps.map((s) => {
-    if (s.skip) return '<li class="skipRow"><span class="box dash"></span><span class="grow"><span class="nm"><s>' + esc(s.name) + '</s> <span class="tag" style="color:#b85400;background:#fdf0e4">SKIP</span></span><span class="nt">' + esc(s.why) + '</span></span></li>';
+    if (s.skip) return '<li class="skipRow"><span class="box dash"></span><span class="grow"><span class="nm"><s>' + esc(s.name) + '</s> <span class="tag" style="color:#ffb36b;background:rgba(255,159,67,.16)">SKIP</span></span><span class="nt">' + esc(s.why) + '</span></span></li>';
     const key = ds + '|skin:' + list + ':' + s.i;
     return checkRow(key, all || !!S.done[key], s.name, s.note, ' data-list="' + list + '" data-d="' + ds + '"');
   }).join('') + '</ul>';
@@ -1242,7 +1449,7 @@ function scrSleep() {
   if (big.length) {
     h += '<h2>Before big days</h2><ul class="card list">' + big.map((b) => {
       const prev = shift(b.ds, -1); const s2 = items(prev).find((i) => i.kind === 'sleep'); const w = dayStart(b.ds); const m = s2 ? (w - s2.at) / 6e4 : null;
-      return '<li><span class="dot" style="background:#1c1c1e"></span><span class="grow"><span class="nm">' + esc(b.title + ' · ' + dShort(b.ds)) + '</span><span class="nt">' + esc(s2 ? 'Asleep by ' + fmtTime(s2.at) + ' ' + whenWord(prev) + ', up at ' + fmtTime(w) + ': ' + dur(m) + (m < g ? '. That’s short.' : '.') : 'Up at ' + fmtTime(w) + '.') + '</span></span></li>';
+      return '<li><span class="dot" style="background:#f2f2f7"></span><span class="grow"><span class="nm">' + esc(b.title + ' · ' + dShort(b.ds)) + '</span><span class="nt">' + esc(s2 ? 'Asleep by ' + fmtTime(s2.at) + ' ' + whenWord(prev) + ', up at ' + fmtTime(w) + ': ' + dur(m) + (m < g ? '. That’s short.' : '.') : 'Up at ' + fmtTime(w) + '.') + '</span></span></li>';
     }).join('') + '</ul>';
   }
   h += '<h2>Missed a night?</h2><form class="card sleepForm" data-form="sleep"><div class="two"><label>Fell asleep<input type="time" name="s" required></label><label>Woke up<input type="time" name="e" required></label></div>' +
@@ -1283,6 +1490,41 @@ function scrTrips() {
 }
 
 /* ---------- Browse ---------- */
+/* ---------- work weeks: one list, the same as the TV's (his ask through Luma, Dec 10) ---------- */
+function weeksData() { return SAMPLE ? (P.demo && P.demo.weeks) || null : WEEKS; }
+const usd = (v) => '$' + Math.round(v).toLocaleString('en-US');
+const hrs = (h) => { const r = Math.round(h * 10) / 10; return (r % 1 ? r.toFixed(1) : String(r)) + (r === 1 ? ' hour' : ' hours'); };
+function weekLabel(w, thisWeek) {
+  if (w.week === thisWeek) return 'This week';
+  if (w.week === shift(thisWeek, 7)) return 'Next week';
+  if (w.week === shift(thisWeek, -7)) return 'Last week';
+  return 'Week of ' + dShort(w.week).replace(/^\w+ /, '');
+}
+function weekCard(w, thisWeek) {
+  const past = w.week < thisWeek; const days = Array.isArray(w.days) ? w.days : [];
+  const pay = typeof w.pay === 'number' ? w.pay : null; const need = +w.amazonNeed || 0;
+  const tone = w.onTrack === true ? 'ok' : w.onTrack === false ? (past ? 'soft' : 'bad') : '';
+  const badge = w.onTrack === true ? 'On track' : w.onTrack === false ? (past ? 'Under your floor' : 'Under your floor') : '';
+  const free = Array.isArray(w.freeDays) ? w.freeDays : [];
+  return '<section class="card wk' + (past ? ' past' : '') + '" aria-label="' + esc(weekLabel(w, thisWeek)) + '">' +
+    '<div class="wk-h"><span class="nm">' + esc(weekLabel(w, thisWeek)) + '</span><span class="nt">' + esc(dShort(w.week).replace(/^\w+ /, '') + ' – ' + dShort(w.end).replace(/^\w+ /, '')) + '</span>' +
+    (badge ? '<span class="wk-b ' + tone + '">' + esc(badge) + '</span>' : '') + '</div>' +
+    '<div class="wk-days">' + (days.length ? days.map((d) => '<span class="wk-d' + (d.amazon ? ' amz' : '') + '">' + esc(d.day) + (d.amazon ? ' · Amazon' : '') + '</span>').join('') : '<span class="nt">No shifts</span>') + '</div>' +
+    '<div class="wk-n"><span><b class="num">' + esc(hrs(+w.hours || 0)) + '</b></span>' + (pay != null ? '<span>about <b class="num">' + esc(usd(pay)) + '</b></span>' : '') + '</div>' +
+    (past ? '' : '<p class="wk-a' + (need ? ' need' : '') + '">' + (need ? 'Pick up <b>' + esc(hrs(need)) + '</b> at Amazon' + (free.length ? '. Free: ' + esc(free.join(', ')) : '') : 'Amazon hours covered') + '</p>') +
+    '</section>';
+}
+function scrWeeks() {
+  const W = weeksData(); const list = W && Array.isArray(W.weeks) ? W.weeks : [];
+  const tw = W && typeof W.thisWeek === 'string' ? W.thisWeek : sundayOf(today());
+  let h = head('Work weeks', { back: true, sub: 'Sunday to Saturday. A shift that runs past Saturday midnight counts in both weeks.' }) + '<div class="sheetBody first">';
+  if (!list.length) h += '<section class="card"><p class="body">Your weeks show here once Luma adds your schedule on the Pi.</p></section>';
+  else h += list.filter((w) => w.week >= shift(tw, -7)).map((w) => weekCard(w, tw)).join('');
+  if (W && W.problem) h += '<p class="body small">' + esc(W.problem) + '</p>';
+  return h + '</div>';
+}
+function sundayOf(ds) { const d = parseYmd(ds); return shift(ds, -d.getDay()); }   // pay weeks start Sunday
+
 function scrBrowse() {
   const D = today(); const H = habits();
   const big = bigDays(shift(D, 1), 60).find((b) => !b.trip); const trip = bigDays(shift(D, 1), 400).find((b) => b.trip);
@@ -1292,18 +1534,18 @@ function scrBrowse() {
     ['#brief', 'mail', 'Wake-up brief', bf || due.length ? plural((bf ? bf.items.length : 0) + due.length, 'thing') + ' to know' : 'Nothing from Luma yet today'],
     ['#sleep', 'sleep', 'Sleep', (() => { const m = sleepMin(D); return m != null ? 'Last night ' + dur(m) : 'Log your sleep'; })()],
     ['#skin', 'skin', 'Skin', SK() && nightOf(D) ? nightDef(nightOf(D)).label + ' night' : ''],
-    ['#food', 'food', 'Food', ate ? plural(ate, 'thing') + ' logged today' : 'Log what you eat'],
+    ['#food', 'food', 'Food and steps', ate ? plural(ate, 'thing') + ' logged today' : 'Meals, steps and weight, with Luma’s feedback'],
     ['#habits', 'habits', 'Habits', H.length ? H.filter((x) => hDone(x, D)).length + ' of ' + H.length + ' today' : ''],
-    ['#plan', 'work', 'Work and pickups', open ? 'Next open: ' + dShort(open) : 'No open days soon'],
+    ['#weeks', 'work', 'Work weeks', (() => { const W = weeksData(); const tw = W && W.thisWeek; const w = W && Array.isArray(W.weeks) && W.weeks.find((x) => x.week === tw); return w ? 'This week ' + hrs(+w.hours || 0) + (w.amazonNeed ? ', pick up ' + hrs(+w.amazonNeed) + ' at Amazon' : '') : open ? 'Next open: ' + dShort(open) : ''; })()],
     ['#plan', 'protected', 'Protected days', big ? big.title + ' in ' + plural(between(D, big.ds), 'day') : 'None coming up'],
     ['#trips', 'trips', 'Trips', trip ? trip.title + ' in ' + plural(between(D, trip.ds), 'day') : ''],
     ['#trips', 'bag', 'To buy', (() => { const b = allBuy(dated()); const left = b.filter((x) => !S.buy[x.key]).length; return left ? plural(left, 'thing') + ' left' : 'All set'; })()],
     ['#tell', 'chat', 'Tell ANGEL', 'Add anything, check for conflicts']
   ];
-  const col = { mail: cc('email'), sleep: cc('sleep'), skin: cc('skin'), food: cc('food'), habits: '#1c1c1e', work: '#e36a00', protected: '#1c1c1e', trips: cc('trips'), bag: cc('food'), chat: 'var(--tint)' };
+  const col = { mail: cc('email'), sleep: cc('sleep'), skin: cc('skin'), food: cc('food'), habits: '#f2f2f7', work: '#ff9f43', protected: '#f2f2f7', trips: cc('trips'), bag: cc('food'), chat: 'var(--tint)' };
   const icn = { protected: 'shield', trips: 'plane' };
   let h = head('Browse');
-  h += '<label class="search first">' + ic('search', '#6c6c70', 18, 2.2) + '<span class="sr">Search</span><input type="search" data-k="q" placeholder="Search" autocomplete="off" data-search></label>';
+  h += '<label class="search first">' + ic('search', '#8e8e93', 18, 2.2) + '<span class="sr">Search</span><input type="search" data-k="q" placeholder="Search" autocomplete="off" data-search></label>';
   h += '<ul class="card list browse" aria-label="Everything">' + rows.map((r) => '<li data-row="' + esc((r[2] + ' ' + r[3]).toLowerCase()) + '"><a href="' + r[0] + '"><span class="tile sm" style="background:' + col[r[1]] + '">' + ic(icn[r[1]] || r[1], '#fff', 18, 2) + '</span><span class="grow"><span class="nm">' + esc(r[2]) + '</span>' + (r[3] ? '<span class="nt">' + esc(r[3]) + '</span>' : '') + '</span>' + chev + '</a></li>').join('') + '</ul>';
   h += '<p class="foot" data-none hidden>Nothing matches.</p>';
   const stamp = (s) => { const d = s && !isNaN(Date.parse(s)) ? new Date(Date.parse(s)) : null; return d ? dShort(ymd(d)) + ', ' + fmtTime(d) : ''; };
@@ -1327,12 +1569,12 @@ function scrBrowse() {
 function dated() { const D = today(); return (Array.isArray(P.trips) ? P.trips : []).filter((t) => t && parseYmd(t.start) && parseYmd(t.end) && t.end >= D).sort((a, b) => (a.start < b.start ? -1 : 1))[0] || null; }
 
 /* ---------- render ---------- */
-const SCREENS = { summary: scrSummary, plan: scrPlan, tell: scrTell, skin: scrSkin, habits: scrHabits, sleep: scrSleep, trips: scrTrips, browse: scrBrowse, brief: scrBrief, food: scrFood };
-const PARENT = { tell: 'summary', skin: 'summary', sleep: 'summary', trips: 'browse', brief: 'summary', food: 'summary' };
+const SCREENS = { summary: scrSummary, plan: scrPlan, tell: scrTell, skin: scrSkin, habits: scrHabits, sleep: scrSleep, trips: scrTrips, browse: scrBrowse, brief: scrBrief, food: scrFood, weeks: scrWeeks, reday: scrReday };
+const PARENT = { tell: 'summary', skin: 'summary', sleep: 'summary', trips: 'browse', brief: 'summary', food: 'summary', weeks: 'browse', reday: 'summary' };
 function route() { const r = location.hash.replace(/^#/, ''); return SCREENS[r] ? r : 'summary'; }
 function render() {
   memo = {};
-  const r = route();
+  const r = route(); if (!lastRoute) lastRoute = r;
   const fk = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null;
   let html;
   try { html = SCREENS[r](); } catch (e) {
@@ -1347,9 +1589,14 @@ function render() {
   const old = sheetEl.querySelector('.panel'); const top = old ? old.scrollTop : 0;
   let sh = '';
   try { sh = sheetHtml(); } catch (e) { console.error(e); T.sheet = null; }
-  sheetEl.innerHTML = sh;
   const open = !!sh;
-  sheetEl.classList.toggle('open', open); ROOT.classList.toggle('locked', open);
+  if (!open && sheetEl.classList.contains('open') && !sheetEl.classList.contains('closing')) {   // slide it down, then clear it
+    sheetEl.classList.add('closing');
+    setTimeout(() => { if (!T.sheet) { sheetEl.innerHTML = ''; sheetEl.classList.remove('open'); } sheetEl.classList.remove('closing'); }, 230);
+  } else if (open || !sheetEl.classList.contains('closing')) {
+    sheetEl.classList.remove('closing'); sheetEl.innerHTML = sh; sheetEl.classList.toggle('open', open);
+  }
+  ROOT.classList.toggle('locked', open);
   app.inert = open; tabsEl.inert = open;
   if (open && !T.sheetNew) { const p = sheetEl.querySelector('.panel'); if (p) p.scrollTop = top; }
   const byK = (k) => document.querySelector('[data-k="' + (window.CSS && CSS.escape ? CSS.escape(k) : k) + '"]');
@@ -1378,7 +1625,14 @@ const ACT = {
     queue('undone', { key: it.key, title: it.title });
   },
   skip(b) { S.done[b.dataset.key] = -1; queue('skip', { key: b.dataset.key }); },
-  push(b) { const k = b.dataset.key; S.push[k] = (S.push[k] || 0) + 15; },
+  push(b) {   // Dec 11: push 15 moves the rest of the day with it, up to the next thing that can't move (a shift, leaving for work, an event)
+    const it = findItem(b.dataset.key); if (!it) { const k = b.dataset.key; S.push[k] = (S.push[k] || 0) + 15; return; }
+    const its = items(it.ds).filter((i) => !i.allDay); const ix = its.indexOf(it);
+    const fixed = (i) => i.event || isAnchor(i);   // work, the dog, anything the plan marks fixed
+    S.push[it.key] = (S.push[it.key] || 0) + 15;
+    for (let j = ix + 1; j < its.length; j++) { const o = its[j]; if (fixed(o)) break; if (o.done) continue; S.push[o.key] = (S.push[o.key] || 0) + 15; }
+    queue('push', { key: it.key, title: it.title, minutes: 15 });
+  },
   sleep(b) { if (b.dataset.key) S.done[b.dataset.key] = Date.now(); S.sleeping = now().getTime(); queue('asleep', { at: iso(S.sleeping) }); },
   up(b) {
     const end = b.dataset.at ? +b.dataset.at : now().getTime();
@@ -1398,6 +1652,7 @@ const ACT = {
     if (b.dataset.key) S.done[b.dataset.key] = Date.now();
   },
   clearsleep() { S.sleeping = null; },
+  unreday() { const D = today(); [shift(D, -1), D, shift(D, 1)].forEach((d) => { delete S.reday[d]; }); queue('dayplan', { cleared: true }); T.redayMsg = 'Back to your usual routine.'; },
   habit(b) { const k = b.dataset.d + '|h:' + b.dataset.h; toggleKey(k); queue('habit', { day: b.dataset.d, habit: b.dataset.h, done: !!S.done[k] }); },
   toggle(b) {
     const k = b.dataset.key;
@@ -1472,6 +1727,59 @@ document.addEventListener('submit', (e) => {
     queue('sleep', { start: iso(start.getTime()), end: iso(end.getTime()), added: true });
     commit();
   }
+  if (f.dataset.form === 'reday') {   // "Change my day": when he sleeps and when he's up
+    e.preventDefault();
+    const sIn = f.elements.s, uIn = f.elements.u; const msg = f.querySelector('[data-msg]');
+    const was = (x) => x.value && x.value === x.dataset.was;   // left as the plan had it
+    const say = (t) => { if (msg) msg.textContent = t; };
+    const sM = was(sIn) ? null : parseT(sIn.value), uM = was(uIn) ? null : parseT(uIn.value);   // a time left as the plan had it isn't a change
+    if (sM == null && uM == null) return say(sIn.value || uIn.value ? 'Change a time first.' : 'Add when you’re going to sleep, when you’re getting up, or both.');
+    const n = now(); const D = today();
+    const nextAt = (min, after) => { let k = 0, d; do { d = new Date(after.getFullYear(), after.getMonth(), after.getDate() + k++, 0, min); } while (d <= after); return d; };
+    let sleepAt = null, sleepDay = null, upAt = null, upDay;
+    if (sM != null) {
+      sleepAt = nextAt(sM, new Date(n.getTime() - 36e5));   // going to sleep now counts, up to an hour ago
+      if (sleepAt - n > 18 * 36e5) return say(fmtTime(sleepAt) + ' is ' + dur((sleepAt - n) / 6e4) + ' from now. Pick a time in the next 18 hours. A sleep you already had goes in your sleep log.');
+      sleepDay = sleepAt < dayStart(D) ? shift(D, -1) : D;   // before today's plan starts, it's last night's sleep
+      upDay = shift(sleepDay, 1);
+      const sh = shiftOf(sleepDay);
+      if (sh && sh.end && sleepAt >= sh.at && sleepAt < sh.end) return say('You’re at work then, until ' + fmtTime(sh.end) + '.');
+      if (uM != null) upAt = nextAt(uM, sleepAt);
+      else if (sleepAt.getTime() > dayStart(upDay).getTime() - 3 * 36e5) return say(sleepAt > dayStart(upDay) ? 'That’s after you’re meant to be up at ' + fmtTime(dayStart(upDay)) + '. Add when you’re getting up too.' : 'That’s only ' + dur((dayStart(upDay) - sleepAt) / 6e4) + ' before you’re meant to be up at ' + fmtTime(dayStart(upDay)) + '. Add when you’re getting up too.');
+      const m = upAt ? (upAt - sleepAt) / 6e4 : 60;
+      if (m < 30 || m > 16 * 60) return say('That’s ' + dur(m) + ' of sleep. Check the times.');
+    } else {
+      upAt = nextAt(uM, n);
+      const started = n >= dayStart(D); upDay = started ? shift(D, 1) : D;
+      const bed = items(D).find((i) => i.kind === 'sleep');
+      if (started && bed && upAt < bed.at) return say('That’s before you’re meant to sleep at ' + fmtTime(bed.at) + '. Add when you’re going to sleep too.');
+    }
+    if (sleepAt) S.reday[sleepDay] = Object.assign({}, S.reday[sleepDay], { sleep: sleepAt.getTime() });
+    if (upAt) S.reday[upDay] = Object.assign({}, S.reday[upDay], { up: upAt.getTime() });
+    Object.keys(S.reday).forEach((x) => { if (x < shift(D, -30)) delete S.reday[x]; });
+    queue('dayplan', { sleep: sleepAt ? iso(sleepAt.getTime()) : null, up: upAt ? iso(upAt.getTime()) : null });
+    T.redayMsg = 'Done. Your day’s rebuilt around it.';
+    f.querySelectorAll('input').forEach((x) => x.blur());
+    commit();
+  }
+  if (f.dataset.form === 'steps') {
+    e.preventDefault();
+    const inp = f.querySelector('input'); const v = inp ? Math.round(parseFloat(String(inp.value).replace(/,/g, ''))) : NaN; const msg = f.parentNode.querySelector('[data-msg]');
+    if (!(v >= 0 && v <= 100000)) { if (msg) msg.textContent = 'Type today’s steps first.'; if (inp) inp.focus(); return; }
+    const D = today(); S.steps = (S.steps || []).filter((p) => p.ds !== D).concat([{ ds: D, n: v, at: Date.now() }]).slice(-400);
+    queue('steps', { day: D, steps: v });
+    if (inp) inp.blur();
+    commit();
+  }
+  if (f.dataset.form === 'weight') {
+    e.preventDefault();
+    const inp = f.querySelector('input'); const v = inp ? Math.round(parseFloat(inp.value) * 10) / 10 : NaN; const msg = f.parentNode.querySelector('[data-msg]');
+    if (!(v >= 60 && v <= 700)) { if (msg) msg.textContent = 'Type your weight in pounds first.'; if (inp) inp.focus(); return; }
+    const D = today(); S.weights = (S.weights || []).filter((p) => p.ds !== D).concat([{ ds: D, lb: v, at: Date.now() }]).slice(-400);
+    queue('weight', { day: D, lb: v });
+    if (inp) inp.blur();
+    commit();
+  }
   if (f.dataset.form === 'meal') {
     e.preventDefault();
     const ta = f.querySelector('textarea'); const v = ta ? ta.value.replace(/\s+/g, ' ').trim().slice(0, 300) : '';
@@ -1492,14 +1800,35 @@ document.addEventListener('input', (e) => {
     const none = app.querySelector('[data-none]'); if (none) none.hidden = any;
   }
 });
+/* Dec 11, Angel: "pressing on it, it takes you to another screen, and it just feels so crappy." Screens now move like
+   a phone app's: a page slides in from the right, back slides it away, tabs fade, and each tab keeps its scroll spot. */
+const SCROLL = {};
+let lastRoute = null;
+function moveTo(r, prev) {
+  const kind = TOP.includes(r) && TOP.includes(prev) ? 'tab' : TOP.includes(r) ? 'pop' : 'push';
+  if (prev && TOP.includes(prev)) SCROLL[prev] = window.scrollY;
+  const y = kind === 'push' ? 0 : SCROLL[r] || 0;
+  const draw = () => { render(); window.scrollTo(0, y); };
+  const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (calm || !prev || prev === r) { draw(); return; }
+  ROOT.dataset.nav = kind;
+  if (document.startViewTransition) {
+    const vt = document.startViewTransition(draw);
+    vt.finished.finally(() => { if (ROOT.dataset.nav === kind) delete ROOT.dataset.nav; });
+  } else {
+    draw(); app.classList.remove('nav-in'); void app.offsetWidth; app.classList.add('nav-in');
+    setTimeout(() => { app.classList.remove('nav-in'); delete ROOT.dataset.nav; }, 320);
+  }
+}
+document.addEventListener('toggle', (e) => { if (e.target && e.target.matches && e.target.matches('[data-more]')) T.moreOpen = e.target.open; }, true);   // stays open when the screen redraws
 window.addEventListener('hashchange', () => {
   if (/(^|[#&])pair=1~/.test(location.hash)) { boot(); return; }   // a code from the TV, opened in a tab that was already here
   if (!P || !S) return;
-  const r = route();
+  const r = route(); const prev = lastRoute; lastRoute = r;
   if (TOP.includes(r)) T.from = r;
   if (r !== 'tell') T.tell = null;
   T.sheet = null; T.sheetFrom = null; T.refocus = null;
-  render(); window.scrollTo(0, 0);
+  moveTo(r, prev);
 });
 
 /* ---------- his plan and calendar, from the Pi ---------- */
@@ -1512,8 +1841,11 @@ function seed() {
   (dm.doneToday || []).forEach((id) => { S.done[D + '|' + id] = 1; });
   const hrs = Array.isArray(dm.sleep) ? dm.sleep : [];
   hrs.forEach((hr, k) => { const ds = shift(D, k - hrs.length + 1); const e = dayStart(ds).getTime() - (+dm.wokeEarlyMin || 0) * 6e4; S.sleep.push({ s: Math.round(e - hr * 36e5), e }); });
+  S.steps = S.steps || []; (Array.isArray(dm.steps) ? dm.steps : []).forEach((n, k, a) => { if (n != null) S.steps.push({ ds: shift(D, -(a.length - 1 - k)), n: +n, at: 0 }); });   // one a day, ending today
+  (Array.isArray(dm.weights) ? dm.weights : []).forEach((lb, k, a) => { if (lb) S.weights.push({ ds: shift(D, -(a.length - 1 - k) * 2), lb: +lb, at: 0 }); });   // one every other day, ending today
   S.seeded = 1;
 }
+function loadWeeks() { const w = load('weeks', null); if (w && Array.isArray(w.weeks)) WEEKS = w; }
 function loadCal() { const c = load('cal', null); if (c && Array.isArray(c.list)) { CAL = c.list; CALSRC = 'cached'; CALAT = c.at || ''; } }
 /* One read of pi.bin. true when something the app shows changed. */
 function pull(fresh) {
@@ -1531,6 +1863,9 @@ function pull(fresh) {
       const list = readCal(m.cal); const upd = typeof m.cal.updated === 'string' ? m.cal.updated : '';
       changed = changed || CALSRC !== 'pi' || JSON.stringify(list) !== JSON.stringify(CAL);
       CAL = list; CALSRC = 'pi'; CALAT = upd; save('cal', { at: upd, list });
+    }
+    if (m.weeks && typeof m.weeks === 'object' && Array.isArray(m.weeks.weeks)) {
+      changed = changed || JSON.stringify(m.weeks) !== JSON.stringify(WEEKS); WEEKS = m.weeks; save('weeks', m.weeks);
     }
     if (S && Array.isArray(m.ack) && S.outbox.length) {   // what the Pi has picked up leaves the outbox
       const got = new Set(m.ack); const n = S.outbox.length;
@@ -1609,7 +1944,7 @@ function boot() {
     if (!paired) { pairScreen(); return; }
     const restore = load('state', null) ? Promise.resolve() : Vault.readPhone().then((m) => { if (m && m.state && typeof m.state === 'object' && m.state.v === 1) save('state', Object.assign(m.state, { outbox: [] })); }, () => {});
     return restore.then(() => {
-      const c = load('plan', null); T.piSource = load('piSource', 'pi'); loadCal();
+      const c = load('plan', null); T.piSource = load('piSource', 'pi'); loadCal(); loadWeeks();
       if (validPlan(c)) { P = c; SOURCE = 'cached'; start(); pull(false).then((ch) => { if (ch && !editing()) render(); flush(); }); return; }
       waitScreen();
       const wait = () => pull(true).then(() => { if (P) { start(); return; } if (T.lockBad) { pairScreen(T.pullErr); return; } waitScreen(); setTimeout(wait, 10000); });

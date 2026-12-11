@@ -270,3 +270,139 @@ html.locked, html.locked body { overflow: hidden; }
 .pbox { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 .pbox[hidden] { display: none; }
 .pbox textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--sep); border-radius: 12px; padding: 10px 12px; font: 15px/1.35 ui-monospace, Menlo, monospace; color: var(--ink); background: var(--fill); resize: none; }
+
+/* Dec 11: everything that isn't today's list, tucked under one tap */
+.more-card { margin-top: 18px; }
+.more-card > summary { cursor: pointer; list-style: none; padding: 14px 16px; border-radius: 14px; background: var(--card, #fff); color: var(--ink2, #555); font-weight: 600; min-height: 44px; }
+.more-card > summary::-webkit-details-marker { display: none; }
+.more-card[open] > summary { margin-bottom: 10px; }
+
+/* ---------- Dec 11: make it feel smooth ----------
+   Angel: "pressing on it, it takes you to another screen, and it just feels so crappy, like a cheap app."
+   Pages slide like a phone app's, taps give a little press back, and the sheet glides in and out. */
+html { touch-action: manipulation; }
+.card, .btn, .mini, .chip, .rowbtn, .nowOpen, .check, .tabs a, .addBtn, .back, .link, .more-card > summary, .browse a, .day, .sq, .of {
+  transition: transform .16s cubic-bezier(.2, .8, .2, 1), opacity .16s, background-color .2s, color .2s;
+}
+a.card:active, .btn:active, .mini:active, .chip:active, .addBtn:active, .more-card > summary:active, .of:active { transform: scale(.97); opacity: 1; }
+.rowbtn:active, .nowOpen:active, .check:active, .browse a:active { opacity: .55; }
+.tabs a:active { transform: scale(.9); }
+.tabs a svg { transition: transform .2s cubic-bezier(.2, .8, .2, 1); }
+.tabs a[aria-current="page"] svg { transform: translateY(-1px) scale(1.06); }
+
+/* page moves: View Transitions where the phone has them, a slide-in otherwise */
+.tabs { view-transition-name: tabs; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .32s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+html[data-nav="push"]::view-transition-old(root) { animation-name: nav-out-left; }
+html[data-nav="push"]::view-transition-new(root) { animation-name: nav-in-right; }
+html[data-nav="pop"]::view-transition-old(root) { animation-name: nav-out-right; }
+html[data-nav="pop"]::view-transition-new(root) { animation-name: nav-in-left; }
+html[data-nav="tab"]::view-transition-old(root) { animation: nav-fade-out .18s ease both; }
+html[data-nav="tab"]::view-transition-new(root) { animation: nav-fade-in .22s ease both; }
+html[data-nav="push"] #app.nav-in { animation: nav-in-right .3s cubic-bezier(.2, .8, .2, 1) both; }
+html[data-nav="pop"] #app.nav-in { animation: nav-in-left .3s cubic-bezier(.2, .8, .2, 1) both; }
+html[data-nav="tab"] #app.nav-in { animation: nav-fade-in .22s ease both; }
+@keyframes nav-in-right { from { transform: translateX(32%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes nav-in-left { from { transform: translateX(-24%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes nav-out-left { to { transform: translateX(-24%); opacity: 0; } }
+@keyframes nav-out-right { to { transform: translateX(32%); opacity: 0; } }
+@keyframes nav-fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes nav-fade-out { to { opacity: 0; } }
+
+/* the sheet glides up, and back down when it closes */
+#sheet.open .scrim { animation: scrim-in .25s ease both; }
+.panel.rise { animation: rise .34s cubic-bezier(.16, 1, .3, 1); }
+#sheet.closing .scrim { animation: scrim-out .23s ease both; }
+#sheet.closing .panel { animation: sink .23s cubic-bezier(.4, 0, 1, 1) both; }
+@keyframes scrim-in { from { opacity: 0; } }
+@keyframes scrim-out { to { opacity: 0; } }
+@keyframes sink { to { transform: translateY(100%); } }
+
+/* cards feel lifted, not flat boxes */
+.card { box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 4px 14px rgba(0, 0, 0, .04); }
+.btn.primary { box-shadow: 0 4px 12px rgba(10, 108, 223, .25); }
+details.more-card > .stack, details.more-card > section, details.more-card > h2 { animation: nav-fade-in .25s ease both; }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
+}
+
+/* ---------- Dec 11: dark theme (Angel: "make it dark themed instead of light") ---------- */
+:root {
+  --bg: #000; --card: #1c1c1e; --ink: #f2f2f7; --ink2: #a1a1a6; --sep: #2c2c2e; --sep2: #3a3a3c;
+  --tint: #0a84ff; --fill: #2c2c2e; --fill2: #3a3a3c; --ok: #30d158;
+  color-scheme: dark;
+}
+:focus-visible { outline-color: rgba(10, 132, 255, .7); }
+.pill { color: #d1d1d6; }
+.pill.warn, .body.warn { background: rgba(255, 159, 67, .16); color: #ffb36b; }
+.body.warn { background: none; }
+.box { border-color: #48484a; }
+.strip .inv .l { color: #3a3a3c; }
+.strip .inv b { color: #000; }
+.day[aria-pressed="true"] .n { color: #000; }
+.day.today[aria-pressed="true"] .n { color: #fff; }
+.mdot { background: #ff9f43; }
+.mring { border-color: #ff9f43; }
+.tellForm input { background: var(--card); }
+.of { background: var(--card); }
+.of[aria-pressed="true"] { background: rgba(10, 132, 255, .22); }
+.sleepForm .nt, .mealForm .nt { color: #ffb36b; }
+.scrim { background: rgba(0, 0, 0, .6); }
+.panel { box-shadow: 0 -2px 30px rgba(0, 0, 0, .6); }
+.grab { background: #48484a; }
+.tabs { background: rgba(22, 22, 24, .86); }
+.card { box-shadow: none; }
+.btn.primary { box-shadow: 0 4px 14px rgba(10, 132, 255, .3); }
+.more-card > summary { background: var(--card); color: var(--ink2); }
+.search { background: var(--card); }
+
+/* Dec 11: the delay buttons had no room (Angel: "crappy n cramped"). The main button gets its own row, big;
+   the others share the row under it, quieter, so it's clear which one is the main move. */
+/* Dec 11 fix: the grid made dozens of tiny columns on a phone, so the second-row buttons sat on top of each other. Plain wrapping rows instead. */
+.btns { display: flex; flex-wrap: wrap; gap: 10px; }
+.btns.col { flex-direction: column; flex-wrap: nowrap; }
+.btns > .btn { flex: 1 1 0; min-width: 0; }
+.btns > .btn.primary:first-child { flex: 1 1 100%; min-height: 54px; font-size: 18px; border-radius: 14px; }
+.btns > .btn:not(.primary) { min-height: 48px; background: transparent; border: 1.5px solid var(--sep2); color: var(--ink); font-weight: 600; white-space: nowrap; padding: 0 10px; }
+.btns > .btn:not(.primary):active { background: var(--fill); }
+
+/* Dec 11: food recap and weight log */
+.wkstats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 12px 0 4px; }
+.wkstats span { display: flex; flex-direction: column; align-items: flex-start; font-size: 14px; color: var(--ink2); }
+.wkstats b { font-size: 26px; line-height: 1.1; color: var(--ink); }
+.wline { display: block; width: 100%; height: auto; margin-top: 10px; }
+.wform { display: flex; gap: 10px; margin-top: 12px; }
+.wform input { flex: 1; min-width: 0; height: 50px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--fill); font: inherit; font-size: 17px; color: var(--ink); }
+.wform .btn { flex: none; min-width: 84px; box-shadow: none; }
+.wform + .nt:empty { display: none; }
+.wform + .nt { margin-top: 8px; color: #ffb36b; }
+.tips { margin: 8px 0 0; padding: 0 0 0 20px; }
+.tips li { margin: 4px 0; font-size: 16px; line-height: 1.4; color: var(--ink); }
+
+/* Dec 11: work weeks */
+.wk .wk-h { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.wk .wk-h .nm { font-size: 19px; font-weight: 700; color: var(--ink); }
+.wk .wk-h .nt { font-size: 15px; color: var(--ink2); }
+.wk-b { margin-left: auto; font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--fill); color: var(--ink2); }
+.wk-b.ok { background: rgba(48, 209, 88, .16); color: #30d158; }
+.wk-b.bad { background: rgba(255, 69, 58, .16); color: #ff453a; }
+.wk-days { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.wk-d { font-size: 15px; font-weight: 600; padding: 5px 10px; border-radius: 10px; background: rgba(255, 159, 67, .16); color: #ff9f43; }
+.wk-d.amz { background: rgba(100, 181, 255, .16); color: #64b5ff; }
+.wk-n { display: flex; gap: 16px; margin-top: 12px; font-size: 17px; color: var(--ink2); }
+.wk-n b { color: var(--ink); font-size: 20px; }
+.wk-a { margin: 10px 0 0; font-size: 16px; color: var(--ink2); }
+.wk-a.need { color: var(--ink); }
+.wk.past { opacity: .6; }
+.sbars { display: flex; gap: 8px; align-items: flex-end; height: 88px; margin: 12px 0 4px; }
+.sbar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 100%; }
+.sbar i { display: block; width: 100%; max-width: 30px; border-radius: 6px; background: var(--fill2); }
+.sbar.now i { background: var(--tint); }
+.sbar b { font-size: 12px; font-weight: 600; color: var(--ink2); }
+
+/* Dec 11: free time between things, and links that look like buttons ("Change time") */
+.dot.ring { background: transparent; border: 2px solid var(--ink2); box-sizing: border-box; }
+li.free .grow { color: var(--ink2); }
+li.free .time { color: var(--ink2); }
+a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }

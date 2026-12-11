@@ -2,8 +2,9 @@
   "_note": "SAMPLE with made-up values, so the app has something to show. The real file is /local/angel-planner.json on the Pi (www/angel-planner.json); Luma keeps it current. Never commit it. Every field is explained in PLANNER-FORMAT.md.",
   "format": 1,
   "updated": "2026-12-08T14:00:00-06:00",
-  "goals": { "sleepHours": 7 },
-
+  "goals": {
+    "sleepHours": 7
+  },
   "dayTypes": {
     "work": {
       "label": "Work night",
@@ -11,16 +12,91 @@
       "sub": "Work night, so it's a light day",
       "rule": "Light day: short routines, meals around the shift, sleep protected.",
       "steps": [
-        { "id": "up", "t": "16:15", "kind": "wake", "title": "Up", "cat": "sleep" },
-        { "id": "skinWake", "t": "16:30", "kind": "skinWake", "title": "Wake-up skin", "cat": "skin", "habit": "skinWake" },
-        { "id": "snack", "t": "17:00", "title": "Water and a snack", "cat": "food", "habit": "water" },
-        { "id": "bigMeal", "t": "19:30", "title": "Big meal", "cat": "food", "habit": "meals", "note": "Your last real meal before the shift, so you're not starving at 2 AM." },
-        { "id": "getReady", "t": "21:00", "title": "Get ready", "cat": "work", "list": ["Shower", "Work clothes", "Badge and keys", "Water bottle", "Pack your 2 AM meal"] },
-        { "id": "leave", "t": "21:45", "title": "Leave for work", "cat": "work" },
-        { "id": "shift", "t": "22:00", "end": "08:00+1", "kind": "shift", "title": "Shift", "cat": "work" },
-        { "id": "lightMeal", "t": "02:00+1", "title": "Light meal", "cat": "food" },
-        { "id": "skinPre", "t": "08:30+1", "kind": "skinPre", "title": "Pre-sleep skin", "cat": "skin", "habit": "skinPre" },
-        { "id": "sleep", "t": "09:15+1", "kind": "sleep", "title": "Sleep", "cat": "sleep" }
+        {
+          "id": "up",
+          "t": "16:15",
+          "kind": "wake",
+          "title": "Up",
+          "cat": "sleep"
+        },
+        {
+          "id": "skinWake",
+          "t": "16:30",
+          "kind": "skinWake",
+          "title": "Wake-up skin",
+          "cat": "skin",
+          "habit": "skinWake"
+        },
+        {
+          "id": "snack",
+          "t": "17:00",
+          "title": "Water and a snack",
+          "cat": "food",
+          "habit": "water"
+        },
+        {
+          "id": "bigMeal",
+          "t": "19:30",
+          "title": "Big meal",
+          "cat": "food",
+          "habit": "meals",
+          "note": "Your last real meal before the shift, so you're not starving at 2 AM."
+        },
+        {
+          "id": "dog",
+          "t": "20:30",
+          "title": "Feed the dog",
+          "cat": "todo",
+          "fixed": true
+        },
+        {
+          "id": "getReady",
+          "t": "21:00",
+          "title": "Get ready",
+          "cat": "work",
+          "list": [
+            "Shower",
+            "Work clothes",
+            "Badge and keys",
+            "Water bottle",
+            "Pack your 2 AM meal"
+          ]
+        },
+        {
+          "id": "leave",
+          "t": "21:45",
+          "title": "Leave for work",
+          "cat": "work"
+        },
+        {
+          "id": "shift",
+          "t": "22:00",
+          "end": "08:00+1",
+          "kind": "shift",
+          "title": "Shift",
+          "cat": "work"
+        },
+        {
+          "id": "lightMeal",
+          "t": "02:00+1",
+          "title": "Light meal",
+          "cat": "food"
+        },
+        {
+          "id": "skinPre",
+          "t": "08:30+1",
+          "kind": "skinPre",
+          "title": "Pre-sleep skin",
+          "cat": "skin",
+          "habit": "skinPre"
+        },
+        {
+          "id": "sleep",
+          "t": "09:15+1",
+          "kind": "sleep",
+          "title": "Sleep",
+          "cat": "sleep"
+        }
       ]
     },
     "off": {
@@ -29,14 +105,65 @@
       "sub": "Day off: the long routine and time for you",
       "rule": "Full routines, a study block, and a good night to see people.",
       "steps": [
-        { "id": "up", "t": "16:00", "kind": "wake", "title": "Up", "cat": "sleep" },
-        { "id": "skinWake", "t": "16:15", "kind": "skinWake", "title": "Wake-up skin", "cat": "skin", "habit": "skinWake" },
-        { "id": "bigMeal", "t": "17:00", "title": "Big meal", "cat": "food", "habit": "meals" },
-        { "id": "study", "t": "18:30", "end": "20:00", "title": "Study block", "cat": "school", "habit": "study" },
-        { "id": "free", "t": "20:30", "kind": "free", "title": "Free night", "cat": "social", "note": "A good night to see people." },
-        { "id": "lightMeal", "t": "01:00+1", "title": "Light meal", "cat": "food" },
-        { "id": "skinPre", "t": "07:15+1", "kind": "skinPre", "title": "Pre-sleep skin", "cat": "skin", "habit": "skinPre" },
-        { "id": "sleep", "t": "08:00+1", "kind": "sleep", "title": "Sleep", "cat": "sleep" }
+        {
+          "id": "up",
+          "t": "16:00",
+          "kind": "wake",
+          "title": "Up",
+          "cat": "sleep"
+        },
+        {
+          "id": "skinWake",
+          "t": "16:15",
+          "kind": "skinWake",
+          "title": "Wake-up skin",
+          "cat": "skin",
+          "habit": "skinWake"
+        },
+        {
+          "id": "bigMeal",
+          "t": "17:00",
+          "title": "Big meal",
+          "cat": "food",
+          "habit": "meals"
+        },
+        {
+          "id": "study",
+          "t": "18:30",
+          "end": "20:00",
+          "title": "Study block",
+          "cat": "school",
+          "habit": "study"
+        },
+        {
+          "id": "free",
+          "t": "20:30",
+          "kind": "free",
+          "title": "Free night",
+          "cat": "social",
+          "note": "A good night to see people."
+        },
+        {
+          "id": "lightMeal",
+          "t": "01:00+1",
+          "title": "Light meal",
+          "cat": "food"
+        },
+        {
+          "id": "skinPre",
+          "t": "07:15+1",
+          "kind": "skinPre",
+          "title": "Pre-sleep skin",
+          "cat": "skin",
+          "habit": "skinPre"
+        },
+        {
+          "id": "sleep",
+          "t": "08:00+1",
+          "kind": "sleep",
+          "title": "Sleep",
+          "cat": "sleep"
+        }
       ]
     },
     "open": {
@@ -56,9 +183,15 @@
       "stepsFrom": "off"
     }
   },
-
-  "week": { "mon": "work", "tue": "work", "wed": "off", "thu": "work", "fri": "work", "sat": "open", "sun": "open" },
-
+  "week": {
+    "mon": "work",
+    "tue": "work",
+    "wed": "off",
+    "thu": "work",
+    "fri": "work",
+    "sat": "open",
+    "sun": "open"
+  },
   "days": {
     "2026-12-07": "off",
     "2026-12-16": "off",
@@ -68,12 +201,49 @@
       "sub": "Early night before your big day",
       "rule": "Bed early so you get 8 hours before the show.",
       "steps": [
-        { "id": "up", "t": "15:00", "kind": "wake", "title": "Up", "cat": "sleep" },
-        { "id": "skinWake", "t": "15:15", "kind": "skinWake", "title": "Wake-up skin", "cat": "skin", "habit": "skinWake" },
-        { "id": "bigMeal", "t": "17:00", "title": "Big meal", "cat": "food", "habit": "meals" },
-        { "id": "lightMeal", "t": "20:30", "title": "Light meal", "cat": "food" },
-        { "id": "skinPre", "t": "22:15", "kind": "skinPre", "title": "Pre-sleep skin", "cat": "skin", "habit": "skinPre" },
-        { "id": "sleep", "t": "22:45", "kind": "sleep", "title": "Sleep", "cat": "sleep" }
+        {
+          "id": "up",
+          "t": "15:00",
+          "kind": "wake",
+          "title": "Up",
+          "cat": "sleep"
+        },
+        {
+          "id": "skinWake",
+          "t": "15:15",
+          "kind": "skinWake",
+          "title": "Wake-up skin",
+          "cat": "skin",
+          "habit": "skinWake"
+        },
+        {
+          "id": "bigMeal",
+          "t": "17:00",
+          "title": "Big meal",
+          "cat": "food",
+          "habit": "meals"
+        },
+        {
+          "id": "lightMeal",
+          "t": "20:30",
+          "title": "Light meal",
+          "cat": "food"
+        },
+        {
+          "id": "skinPre",
+          "t": "22:15",
+          "kind": "skinPre",
+          "title": "Pre-sleep skin",
+          "cat": "skin",
+          "habit": "skinPre"
+        },
+        {
+          "id": "sleep",
+          "t": "22:45",
+          "kind": "sleep",
+          "title": "Sleep",
+          "cat": "sleep"
+        }
       ]
     },
     "2026-12-18": {
@@ -81,120 +251,373 @@
       "title": "Movie day",
       "sub": "Protected: the early show",
       "steps": [
-        { "id": "up", "t": "06:45", "kind": "wake", "title": "Up", "cat": "sleep" },
-        { "id": "skinWake", "t": "07:00", "kind": "skinWake", "title": "Wake-up skin", "cat": "skin", "habit": "skinWake" },
-        { "id": "breakfast", "t": "07:30", "title": "Breakfast", "cat": "food", "habit": "meals" },
-        { "id": "leave", "t": "09:15", "title": "Leave for the theater", "cat": "protected" },
-        { "id": "show", "t": "10:00", "end": "13:00", "title": "The early show", "cat": "protected" },
-        { "id": "nap", "t": "14:30", "end": "17:30", "title": "Nap, back on nights", "cat": "sleep" },
-        { "id": "dinner", "t": "19:00", "title": "Dinner", "cat": "food" },
-        { "id": "free", "t": "20:30", "kind": "free", "title": "Free night", "cat": "social" },
-        { "id": "lightMeal", "t": "01:00+1", "title": "Light meal", "cat": "food" },
-        { "id": "skinPre", "t": "07:15+1", "kind": "skinPre", "title": "Pre-sleep skin", "cat": "skin", "habit": "skinPre" },
-        { "id": "sleep", "t": "08:00+1", "kind": "sleep", "title": "Sleep", "cat": "sleep" }
+        {
+          "id": "up",
+          "t": "06:45",
+          "kind": "wake",
+          "title": "Up",
+          "cat": "sleep"
+        },
+        {
+          "id": "skinWake",
+          "t": "07:00",
+          "kind": "skinWake",
+          "title": "Wake-up skin",
+          "cat": "skin",
+          "habit": "skinWake"
+        },
+        {
+          "id": "breakfast",
+          "t": "07:30",
+          "title": "Breakfast",
+          "cat": "food",
+          "habit": "meals"
+        },
+        {
+          "id": "leave",
+          "t": "09:15",
+          "title": "Leave for the theater",
+          "cat": "protected"
+        },
+        {
+          "id": "show",
+          "t": "10:00",
+          "end": "13:00",
+          "title": "The early show",
+          "cat": "protected"
+        },
+        {
+          "id": "nap",
+          "t": "14:30",
+          "end": "17:30",
+          "title": "Nap, back on nights",
+          "cat": "sleep"
+        },
+        {
+          "id": "dinner",
+          "t": "19:00",
+          "title": "Dinner",
+          "cat": "food"
+        },
+        {
+          "id": "free",
+          "t": "20:30",
+          "kind": "free",
+          "title": "Free night",
+          "cat": "social"
+        },
+        {
+          "id": "lightMeal",
+          "t": "01:00+1",
+          "title": "Light meal",
+          "cat": "food"
+        },
+        {
+          "id": "skinPre",
+          "t": "07:15+1",
+          "kind": "skinPre",
+          "title": "Pre-sleep skin",
+          "cat": "skin",
+          "habit": "skinPre"
+        },
+        {
+          "id": "sleep",
+          "t": "08:00+1",
+          "kind": "sleep",
+          "title": "Sleep",
+          "cat": "sleep"
+        }
       ]
     },
     "2026-12-20": "work"
   },
-
   "events": [
-    { "id": "paper", "date": "2026-12-09", "t": "16:45", "title": "Paper due", "cat": "school", "note": "Turn it in before anything else today." },
-    { "id": "haircut", "date": "2026-12-12", "t": "17:30", "title": "Haircut", "cat": "todo" }
+    {
+      "id": "paper",
+      "date": "2026-12-09",
+      "t": "16:45",
+      "title": "Paper due",
+      "cat": "school",
+      "note": "Turn it in before anything else today."
+    },
+    {
+      "id": "haircut",
+      "date": "2026-12-12",
+      "t": "17:30",
+      "title": "Haircut",
+      "cat": "todo"
+    }
   ],
-
   "skin": {
     "nights": {
-      "A": { "label": "Active A", "short": "A", "active": true, "aliases": ["active a"], "bg": "#fbe7ef" },
-      "B": { "label": "Active B", "short": "B", "active": true, "aliases": ["active b"], "bg": "#e9e8fb" },
-      "R": { "label": "Rest", "short": "Rest", "maskOK": true, "aliases": ["rest night"] }
+      "T": {
+        "label": "Strong active",
+        "short": "SA",
+        "active": true,
+        "aliases": [
+          "strong active",
+          "tret"
+        ],
+        "tip": "Sandwich it: moisturizer, a pea-size amount, moisturizer on top."
+      },
+      "B": {
+        "label": "BHA",
+        "short": "BHA",
+        "active": true,
+        "aliases": [
+          "bha"
+        ],
+        "tip": "No hyaluronic tonight, and no vitamin C in the morning."
+      },
+      "R": {
+        "label": "Rest",
+        "short": "Rest",
+        "maskOK": true,
+        "aliases": [
+          "rest night",
+          "rest"
+        ]
+      }
     },
     "rest": "R",
-    "cycle": ["A", "B", "R", "A", "R"],
+    "cycle": [
+      "T",
+      "R",
+      "T",
+      "B",
+      "R"
+    ],
     "anchor": "2026-12-07",
-    "pre": {
-      "A": [
-        { "name": "Gentle cleanser" },
-        { "name": "Active A, a pea-size amount", "note": "On dry skin" },
-        { "name": "Moisturizer" }
+    "nightAt": "21:00",
+    "night": {
+      "R": [
+        {
+          "name": "Oil cleanse"
+        },
+        {
+          "name": "Gentle cleanser"
+        },
+        {
+          "name": "Thayers toner",
+          "note": "Hydrating Milky or Witch Hazel"
+        },
+        {
+          "name": "COSRX snail mucin"
+        },
+        {
+          "name": "Hyaluronic acid serum"
+        },
+        {
+          "name": "Moisturizer"
+        },
+        {
+          "name": "MediCube overnight mask",
+          "mask": true,
+          "note": "On mask nights, on top of everything"
+        }
+      ],
+      "T": [
+        {
+          "name": "Gentle cleanser"
+        },
+        {
+          "name": "Wait for dry skin",
+          "note": "20 to 30 minutes"
+        },
+        {
+          "name": "Moisturizer"
+        },
+        {
+          "name": "Strong active, pea-size",
+          "note": "Not near eye corners, lips or nose folds"
+        },
+        {
+          "name": "Moisturizer on top"
+        }
       ],
       "B": [
-        { "name": "Gentle cleanser" },
-        { "name": "Toner" },
-        { "name": "Active B" },
-        { "name": "Soothing serum" },
-        { "name": "Moisturizer" }
-      ],
-      "R": [
-        { "name": "Oil cleanse" },
-        { "name": "Gentle cleanser" },
-        { "name": "Toner" },
-        { "name": "Soothing serum" },
-        { "name": "Hydrating serum" },
-        { "name": "Moisturizer" },
-        { "name": "Overnight mask", "mask": true, "note": "On mask nights, on top of everything" }
+        {
+          "name": "Gentle cleanser"
+        },
+        {
+          "name": "Thayers toner"
+        },
+        {
+          "name": "2% BHA"
+        },
+        {
+          "name": "COSRX snail mucin"
+        },
+        {
+          "name": "Moisturizer"
+        }
       ]
     },
-    "wake": [
-      { "name": "Rinse or gentle cleanser" },
-      { "name": "Vitamin C serum", "short": "vitamin C", "skipAfter": ["B"], "why": "Skip it after an Active B night" },
-      { "name": "Hydrating serum" },
-      { "name": "Moisturizer" },
-      { "name": "Sunscreen", "note": "If you'll be out in daylight" }
+    "morning": [
+      {
+        "name": "Rinse or gentle cleanser"
+      },
+      {
+        "name": "Vitamin C serum",
+        "short": "vitamin C",
+        "skipAfter": [
+          "B"
+        ],
+        "why": "Not the morning after BHA"
+      },
+      {
+        "name": "Niacinamide serum"
+      },
+      {
+        "name": "Moisturizer"
+      },
+      {
+        "name": "Sunscreen",
+        "note": "If you'll see daylight before you sleep"
+      }
+    ],
+    "up": [
+      {
+        "name": "SPF 50 roller",
+        "note": "Touch up now, and again at work"
+      }
     ]
   },
-
   "habits": [
-    { "id": "skinWake", "name": "Wake-up skin", "cat": "skin", "skin": "wake" },
-    { "id": "skinPre", "name": "Pre-sleep skin", "cat": "skin", "skin": "pre" },
-    { "id": "sleep7", "name": "Sleep 7 h or more", "cat": "sleep", "auto": "sleep" },
-    { "id": "meals", "name": "Meals on time", "cat": "food" },
-    { "id": "water", "name": "Water", "cat": "food" },
-    { "id": "study", "name": "Study block", "cat": "school" }
+    {
+      "id": "skinWake",
+      "name": "Wake-up skin",
+      "cat": "skin",
+      "skin": "wake"
+    },
+    {
+      "id": "skinPre",
+      "name": "Pre-sleep skin",
+      "cat": "skin",
+      "skin": "pre"
+    },
+    {
+      "id": "sleep7",
+      "name": "Sleep 7 h or more",
+      "cat": "sleep",
+      "auto": "sleep"
+    },
+    {
+      "id": "meals",
+      "name": "Meals on time",
+      "cat": "food"
+    },
+    {
+      "id": "water",
+      "name": "Water",
+      "cat": "food"
+    },
+    {
+      "id": "study",
+      "name": "Study block",
+      "cat": "school"
+    }
   ],
-
   "trips": [
     {
       "id": "beach",
       "name": "Beach trip",
       "start": "2027-04-07",
       "end": "2027-04-14",
-      "notes": ["Flight home Apr 14, 7:05 AM"],
-      "toBuy": [
-        { "id": "trunks", "name": "Swim trunks", "from": "Closet" },
-        { "id": "sandals", "name": "Sandals", "from": "Closet" },
-        { "id": "bottles", "name": "Travel-size skin bottles", "from": "Skin" }
+      "notes": [
+        "Flight home Apr 14, 7:05 AM"
       ],
-      "outfits": ["Flight", "Beach", "Dinner", "Day 4", "Day 5", "Day 6", "Day 7", "Flight home"]
+      "toBuy": [
+        {
+          "id": "trunks",
+          "name": "Swim trunks",
+          "from": "Closet"
+        },
+        {
+          "id": "sandals",
+          "name": "Sandals",
+          "from": "Closet"
+        },
+        {
+          "id": "bottles",
+          "name": "Travel-size skin bottles",
+          "from": "Skin"
+        }
+      ],
+      "outfits": [
+        "Flight",
+        "Beach",
+        "Dinner",
+        "Day 4",
+        "Day 5",
+        "Day 6",
+        "Day 7",
+        "Flight home"
+      ]
     },
-    { "id": "city", "name": "City trip", "when": "Next fall", "note": "Dates flexible" }
+    {
+      "id": "city",
+      "name": "City trip",
+      "when": "Next fall",
+      "note": "Dates flexible"
+    }
   ],
-
   "toBuy": [
-    { "id": "moisturizer", "name": "Moisturizer", "from": "Skin", "note": "Running low" }
+    {
+      "id": "moisturizer",
+      "name": "Moisturizer",
+      "from": "Skin",
+      "note": "Running low"
+    }
   ],
-
   "todos": [
-    { "id": "library", "title": "Return the library book" }
+    {
+      "id": "library",
+      "title": "Return the library book"
+    }
   ],
-
   "brief": {
     "for": "2026-12-08",
     "written": "2026-12-08T16:05",
     "from": "Luma",
     "note": "Paper's due tomorrow, then you're free. You've got this.",
     "items": [
-      { "cat": "school", "title": "Your professor replied", "from": "School email", "note": "Your outline works. Turn it in by 4:45 PM tomorrow." },
-      { "cat": "email", "title": "This week's pickups are posted", "from": "Work email", "note": "Saturday and Sunday are open." },
-      { "cat": "email", "title": "Your order ships Thursday", "from": "Shipping email" }
+      {
+        "cat": "school",
+        "title": "Your professor replied",
+        "from": "School email",
+        "note": "Your outline works. Turn it in by 4:45 PM tomorrow."
+      },
+      {
+        "cat": "email",
+        "title": "This week's pickups are posted",
+        "from": "Work email",
+        "note": "Saturday and Sunday are open."
+      },
+      {
+        "cat": "email",
+        "title": "Your order ships Thursday",
+        "from": "Shipping email"
+      }
     ]
   },
-
-  "tellExamples": ["Extra shift Fri the 18th", "Active B Thursday", "Friends Saturday night", "Need more sunscreen"],
-
+  "tellExamples": [
+    "Extra shift Fri the 18th",
+    "Active B Thursday",
+    "Friends Saturday night",
+    "Need more sunscreen"
+  ],
   "demo": {
     "now": "2026-12-08T19:30",
-    "doneToday": ["up", "skinWake", "snack"],
-    "habitsToday": ["skinWake", "water"],
+    "doneToday": [
+      "up",
+      "skinWake",
+      "snack"
+    ],
+    "habitsToday": [
+      "skinWake",
+      "water"
+    ],
     "habits": {
       "skinWake": "1011111111111",
       "skinPre": "1110111111111",
@@ -202,7 +625,123 @@
       "water": "0110111011011",
       "study": "0010101101010"
     },
-    "sleep": [6.2, 7.4, 5.1, 8.0, 7.1, 6.6, 6.9, 7.3, 6.2, 7.1, 5.8, 7.4, 7.2, 6.87],
-    "wokeEarlyMin": 11
+    "sleep": [
+      6.2,
+      7.4,
+      5.1,
+      8.0,
+      7.1,
+      6.6,
+      6.9,
+      7.3,
+      6.2,
+      7.1,
+      5.8,
+      7.4,
+      7.2,
+      6.87
+    ],
+    "wokeEarlyMin": 11,
+    "weights": [
+      188.4,
+      187.9,
+      188.6,
+      187.2,
+      186.8,
+      187.1,
+      186.0,
+      185.7
+    ],
+    "weeks": {
+      "updated": "2026-12-11T05:56:24+00:00",
+      "thisWeek": "2026-12-06",
+      "floorSet": true,
+      "problem": "",
+      "weeks": [
+        {
+          "week": "2026-12-06",
+          "end": "2026-12-12",
+          "days": [
+            {
+              "date": "2026-12-06",
+              "day": "Sun",
+              "amazon": false
+            },
+            {
+              "date": "2026-12-08",
+              "day": "Tue",
+              "amazon": false
+            },
+            {
+              "date": "2026-12-10",
+              "day": "Thu",
+              "amazon": true
+            },
+            {
+              "date": "2026-12-12",
+              "day": "Sat",
+              "amazon": false
+            }
+          ],
+          "hours": 26.4,
+          "cvsHours": 21.9,
+          "amazonHours": 4.5,
+          "pay": 475.2,
+          "onTrack": false,
+          "amazonNeed": 12.5,
+          "freeDays": [
+            "Wed",
+            "Fri"
+          ]
+        },
+        {
+          "week": "2026-12-13",
+          "end": "2026-12-19",
+          "days": [
+            {
+              "date": "2026-12-14",
+              "day": "Mon",
+              "amazon": false
+            },
+            {
+              "date": "2026-12-15",
+              "day": "Tue",
+              "amazon": false
+            }
+          ],
+          "hours": 26.1,
+          "cvsHours": 26.1,
+          "amazonHours": 0.0,
+          "pay": 469.8,
+          "onTrack": false,
+          "amazonNeed": 13.0,
+          "freeDays": [
+            "Sun",
+            "Wed",
+            "Thu",
+            "Fri",
+            "Sat"
+          ]
+        }
+      ]
+    },
+    "steps": [
+      6420,
+      9810,
+      4150,
+      11200,
+      7340,
+      8890,
+      3120
+    ]
+  },
+  "foodReview": {
+    "day": "2026-12-07",
+    "updated": "2026-12-08T15:00:00-06:00",
+    "text": "Made-up sample. Yesterday you ate your big meal on time and got a solid walk in. The light meal at 2 AM was chips again, so that's the one to fix.",
+    "tips": [
+      "Pack the 2 AM meal before you leave, so the vending machine isn't the plan.",
+      "Take a 10-minute walk on your break to get past your average."
+    ]
   }
 }
