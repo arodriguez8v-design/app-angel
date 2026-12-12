@@ -733,7 +733,66 @@
       7340,
       8890,
       3120
-    ]
+    ],
+    "track": {
+      "water": 3,
+      "mood": "Good",
+      "energy": 0
+    },
+    "money": {
+      "updated": "2026-12-08T07:00:00-06:00",
+      "source": "made-up sample",
+      "status": "ahead",
+      "diff": 140,
+      "plan": {
+        "startOfDay": 1200,
+        "endOfDay": 1180,
+        "day": "2026-12-08"
+      },
+      "actual": {
+        "checking": 1320,
+        "savings": 450,
+        "checked": "2026-12-08T07:00:00-06:00"
+      },
+      "upcoming": [
+        {
+          "date": "2026-12-09",
+          "title": "Phone",
+          "in": 0,
+          "out": 45
+        },
+        {
+          "date": "2026-12-10",
+          "title": "Car payment",
+          "in": 0,
+          "out": 250
+        },
+        {
+          "date": "2026-12-11",
+          "title": "Streaming",
+          "in": 0,
+          "out": 12
+        },
+        {
+          "date": "2026-12-12",
+          "title": "Payday",
+          "in": 900,
+          "out": 0
+        },
+        {
+          "date": "2026-12-15",
+          "title": "Insurance",
+          "in": 0,
+          "out": 95
+        },
+        {
+          "date": "2026-12-19",
+          "title": "Payday",
+          "in": 900,
+          "out": 0
+        }
+      ]
+    }
   },
   "foodReview": {
     "day": "2026-12-07",

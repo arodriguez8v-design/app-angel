@@ -26,6 +26,7 @@ let PROBLEM = '';      // what's wrong with the Pi's file, if anything
 let CAL = [];          // his calendar: shifts and everything else on it
 let CALSRC = '';       // 'pi', 'cached', or '' when there's none
 let CALAT = '';        // when Luma last updated it
+let MONEY = null;      // Dec 12: his money summary from the Pi (the TV's money file): bank vs plan, bills and payday coming up
 let WEEKS = null;      // his work weeks list from the Pi (pi/work-weeks): days, hours, pay, Amazon hours to pick up
 let S = null;          // what this phone remembers
 let NS = 'angel-app:';
@@ -81,7 +82,7 @@ function save(k, v) {
   const key = NS + k; MEM[key] = v;
   try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* kept in memory only */ }
 }
-const FRESH = () => ({ v: 1, done: {}, push: {}, calm: [], skinSet: {}, mask: {}, daySet: {}, adds: [], todos: [], buyAdds: [], buy: {}, outfits: {}, sleep: [], sleeping: null, woke: {}, reday: {}, log: [], meals: [], weights: [], steps: [], outbox: [], syncAt: 0 });
+const FRESH = () => ({ v: 1, done: {}, push: {}, calm: [], skinSet: {}, mask: {}, daySet: {}, adds: [], todos: [], buyAdds: [], buy: {}, outfits: {}, sleep: [], sleeping: null, woke: {}, reday: {}, log: [], meals: [], weights: [], steps: [], water: {}, mood: {}, energy: {}, hideMoney: false, outbox: [], syncAt: 0 });
 function loadState() { const s = load('state', null); S = Object.assign(FRESH(), s && s.v === 1 ? s : {}); }
 function commit() { save('state', S); render(); clearTimeout(T.ft); T.ft = setTimeout(flush, T.flushSoon ? 300 : 1500); T.flushSoon = false; }
 
@@ -588,19 +589,22 @@ const IC = {
   cash: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 10v4M18 10v4"/>'
 };
 const ic = (name, col, size, sw) => '<svg width="' + (size || 20) + '" height="' + (size || 20) + '" viewBox="0 0 24 24" fill="none" stroke="' + (col || 'currentColor') + '" stroke-width="' + (sw || 1.9) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IC[name] || '') + '</svg>';
-const CAT = { skin: ['#ff6fa3', 'skin'], sleep: ['#9e9cff', 'sleep'], food: ['#4cd17a', 'food'], work: ['#ff9f43', 'work'], school: ['#5ac8e0', 'school'], trips: ['#64b5ff', 'plane'], social: ['#d18cf5', 'social'], protected: ['#f2f2f7', 'shield'], todo: ['#a1a1a6', 'list'], email: ['#4aa3ff', 'mail'], note: ['#a1a1a6', 'chat'], money: ['#e8c260', 'cash'] };   // Dec 11: dark theme (Angel), bright enough on near-black
+const CAT = { skin: ['#d6407a', 'skin'], sleep: ['#6c5ce7', 'sleep'], food: ['#2f9e5b', 'food'], work: ['#d1495b', 'work'], school: ['#0e8aa8', 'school'], trips: ['#2f7fd8', 'plane'], social: ['#9b51e0', 'social'], protected: ['#1b1a19', 'shield'], todo: ['#8a847c', 'list'], email: ['#2f7fd8', 'mail'], note: ['#8a847c', 'chat'], money: ['#0f9d8a', 'cash'] };   // Dec 12: the planner look (light cream), deep enough to read on it; no orange (Angel wants red)
 const cc = (c) => (CAT[c] || CAT.todo)[0];
 const ci = (c) => (CAT[c] || CAT.todo)[1];
-const chev = '<span class="chev">' + ic('chev', '#636366', 14, 2.4) + '</span>';
+const chev = '<span class="chev">' + ic('chev', '#a39d95', 14, 2.4) + '</span>';
 
 /* ---------- shared pieces ---------- */
-const TITLES = { summary: 'Summary', plan: 'Plan', tell: 'Tell ANGEL', skin: 'Skin', habits: 'Habits', sleep: 'Sleep', trips: 'Trips', browse: 'Browse', brief: 'Wake-up brief', food: 'Food and steps', weeks: 'Work weeks', reday: 'Change my day' };
-const TOP = ['summary', 'plan', 'habits', 'browse'];
+const TITLES = { summary: 'Today', plan: 'Calendar', money: 'Money', tell: 'Tell ANGEL', skin: 'Skin', habits: 'Habits', sleep: 'Sleep', trips: 'Trips', browse: 'More', brief: 'Wake-up brief', food: 'Food and steps', weeks: 'Work weeks', reday: 'Change my day' };
+const TOP = ['summary', 'plan', 'money', 'habits', 'browse'];
+function statusPill() {
+  return SAMPLE ? '<span class="pill">Sample data</span>' : T.lockBad ? '<a class="pill warn" href="#browse">Pair again</a>' : PROBLEM ? '<a class="pill warn" href="#browse">Plan file problem</a>' : SOURCE === 'cached' ? '<span class="pill">Saved copy</span>'
+    : SOURCE === 'base' && !CALSRC ? '<a class="pill warn" href="#browse">No calendar yet</a>' : '';
+}
 function head(title, o) {
   o = o || {};
   const D = parseYmd(today());
-  const pill = SAMPLE ? '<span class="pill">Sample data</span>' : T.lockBad ? '<a class="pill warn" href="#browse">Pair again</a>' : PROBLEM ? '<a class="pill warn" href="#browse">Plan file problem</a>' : SOURCE === 'cached' ? '<span class="pill">Saved copy</span>'
-    : SOURCE === 'base' && !CALSRC ? '<a class="pill warn" href="#browse">No calendar yet</a>' : '';
+  const pill = statusPill();
   return '<header class="top">' +
     (o.back ? '<a class="back" href="#' + T.from + '">' + ic('back', 'currentColor', 22, 2.4) + esc(TITLES[T.from]) + '</a>' : '') +
     '<div class="dateRow"><span class="date">' + esc(DOW[D.getDay()].toUpperCase() + ', ' + MON[D.getMonth()].toUpperCase() + ' ' + D.getDate()) + '</span>' + pill + '</div>' +
@@ -623,39 +627,20 @@ function bars(vals, opt) {
   const w = opt.w, h = opt.h, n = vals.length, gap = opt.gap == null ? 8 : opt.gap;
   const bw = (w - gap * (n - 1)) / n; const max = opt.max || Math.max(1, ...vals.map((v) => v || 0));
   let s = '<svg class="bars' + (opt.fixed ? '' : ' fluid') + '" viewBox="0 0 ' + w + ' ' + h + '"' + (opt.fixed ? ' width="' + w + '" height="' + h + '"' : '') + ' role="img" aria-label="' + esc(opt.label || '') + '">';
-  s += '<line x1="0" x2="' + w + '" y1="' + (h - 0.5) + '" y2="' + (h - 0.5) + '" stroke="#3a3a3c" stroke-width="1"/>';
+  s += '<line x1="0" x2="' + w + '" y1="' + (h - 0.5) + '" y2="' + (h - 0.5) + '" stroke="#e4ddd3" stroke-width="1"/>';
   vals.forEach((v, k) => {
     if (v == null || v <= 0) return;
     const bh = Math.max(3, Math.min(h - 2, (v / max) * (h - 2))); const x = k * (bw + gap); const y = h - 1 - bh; const r = Math.min(4, bw / 2, bh);
     s += '<path d="M' + x.toFixed(1) + ' ' + (h - 1) + 'V' + (y + r).toFixed(1) + 'Q' + x.toFixed(1) + ' ' + y.toFixed(1) + ' ' + (x + r).toFixed(1) + ' ' + y.toFixed(1) +
       'H' + (x + bw - r).toFixed(1) + 'Q' + (x + bw).toFixed(1) + ' ' + y.toFixed(1) + ' ' + (x + bw).toFixed(1) + ' ' + (y + r).toFixed(1) + 'V' + (h - 1) + 'Z" fill="' + opt.color + '"' + (k === opt.hi ? '' : ' fill-opacity="' + (opt.dim || 0.4) + '"') + '/>';
   });
-  if (opt.goal) { const gy = (h - 1 - (opt.goal / max) * (h - 2)).toFixed(1); s += '<line x1="0" x2="' + w + '" y1="' + gy + '" y2="' + gy + '" stroke="#f2f2f7" stroke-opacity=".45" stroke-width="1" stroke-dasharray="3 3"/>'; }
+  if (opt.goal) { const gy = (h - 1 - (opt.goal / max) * (h - 2)).toFixed(1); s += '<line x1="0" x2="' + w + '" y1="' + gy + '" y2="' + gy + '" stroke="#1b1a19" stroke-opacity=".45" stroke-width="1" stroke-dasharray="3 3"/>'; }
   return s + '</svg>';
 }
 function weekOf(ds) { const d = parseYmd(ds); const mon = addDays(d, -((d.getDay() + 6) % 7)); return range(7).map((k) => ymd(addDays(mon, k))); }
 const letter = (ds) => DOW[parseYmd(ds).getDay()].charAt(0);
 
-/* ---------- Summary ---------- */
-function scrSummary() {
-  const D = today(); const st = nowState(D);
-  let h = head('Summary', { add: true, sub: dayLine(D) });
-  h += nowCard(D, st);
-  if (st.missed.length) {
-    h += '<h2>Not checked off</h2><ul class="card list" aria-label="Not checked off">' + st.missed.slice(-3).map((it) =>
-      '<li><span class="dot" style="background:' + cc(it.cat) + '"></span><span class="grow">' + esc(it.title) + '<span class="nt">' + esc(fmtTime(it.at)) + '</span></span>' +
-      '<button type="button" class="mini" data-act="skip" data-key="' + esc(it.key) + '">Skip</button><button type="button" class="mini on" data-act="done" data-key="' + esc(it.key) + '">Done</button></li>').join('') + '</ul>';
-  }
-  const shown = st.cur || st.upcoming[0];
-  const allDay = items(D).filter((i) => i.allDay && !i.done);
-  const rest = st.upcoming.filter((i) => i !== shown);
-  const nx = allDay.map((i) => row(i)).concat(withFree(shown ? [shown].concat(rest) : rest, shown ? null : now().getTime()).filter((x) => x !== shown).map((x) => (x.free ? freeRow(x) : row(x))));   // Dec 11: the rest of the day, all of it, in order, with the free time between
-  h += redayCard(D);
-  if (nx.length) h += '<h2>Rest of today</h2><ul class="card list" aria-label="Rest of today">' + nx.join('') + '</ul>';
-  h += todoCard();
-  h += '<details class="more-card" data-more' + (T.moreOpen ? ' open' : '') + '><summary>More: sleep, skin, habits, work, coming up</summary><div class="stack">' + briefPin(D) + sleepPin(D) + skinPin(D) + habitsPin(D) + workPin(D) + '</div>' + comingUp(D) + '</details>';
-  return h;
-}
+/* ---------- Summary (old, kept for reference: replaced by the Today screen below) ---------- */
 function itemBody(it) {
   if (it.note) return it.note;
   const ds = it.ds;
@@ -742,7 +727,7 @@ function sleepPin(D) {
 function skinStrip(D, days) {
   return '<div class="strip" role="img" aria-label="' + esc('Skin nights: ' + days.map((d) => DOW[parseYmd(d).getDay()] + ' ' + nightDef(nightOf(d)).label + (d === D ? ' (tonight)' : '')).join(', ')) + '">' + days.map((d) => {
     const n = nightOf(d); const nd = nightDef(n); const filled = nd.active || n === 'calm';
-    const bg = filled ? (n === 'calm' ? 'rgba(76,209,122,.18)' : 'rgba(255,111,163,.2)') : 'transparent';
+    const bg = filled ? (n === 'calm' ? 'rgba(47,158,91,.16)' : 'rgba(214,64,122,.14)') : 'transparent';
     return '<span class="' + (d === D ? 'today' : '') + '" style="background:' + bg + (filled ? ';border-color:transparent' : '') + '"><span class="l">' + letter(d) + '</span><b' + (filled ? '' : ' class="soft"') + '>' + esc(nd.short || nd.label) + '</b></span>';
   }).join('') + '</div>';
 }
@@ -756,23 +741,23 @@ function habitsPin(D) {
   const H = habits(); if (!H.length) return '';
   const done = H.filter((x) => hDone(x, D)).length;
   const nxt = nowState(D).upcoming.find((i) => i.habit);
-  return '<a href="#habits" class="card pin">' + pinHead('habits', '#f2f2f7', 'Habits', 'Today') +
+  return '<a href="#habits" class="card pin">' + pinHead('habits', '#1b1a19', 'Habits', 'Today') +
     '<div class="split"><div class="num metric">' + done + '<small> of ' + H.length + ' done</small></div><div class="segs" role="img" aria-label="' + done + ' of ' + H.length + ' habits done">' +
-    H.map((x) => '<span style="background:' + (hDone(x, D) ? '#f2f2f7' : '#3a3a3c') + '"></span>').join('') + '</div></div>' +
+    H.map((x) => '<span style="background:' + (hDone(x, D) ? '#1b1a19' : '#e4ddd3') + '"></span>').join('') + '</div></div>' +
     (nxt ? '<div class="cap">Next: ' + esc(nxt.title.charAt(0).toLowerCase() + nxt.title.slice(1)) + ' at ' + esc(fmtTime(nxt.at)) + '</div>' : '') + '</a>';
 }
 function typeStrip(D, days) {
   return '<div class="strip" role="img" aria-label="' + esc(days.map((d) => DOW[parseYmd(d).getDay()] + ' ' + typeShort(d) + (d === D ? ' (today)' : '')).join(', ')) + '">' + days.map((d) => {
     const t = typeOf(d); let st = '';
-    if (isWorkT(t)) st = 'background:rgba(255,159,67,.2);border-color:transparent'; else if (isOpenT(t)) st = 'border:1.5px dashed #ff9f43'; else if (isProtT(t)) st = 'background:#f2f2f7;border-color:transparent;color:#000';
-    const lab = isProtT(t) ? '<b>' + ic(tripOn(d) ? 'plane' : 'shield', '#000', 16, 2.2) + '<span class="sr">' + esc(typeShort(d)) + '</span></b>' : '<b' + (isWorkT(t) || isOpenT(t) ? '' : ' class="soft"') + '>' + esc(typeShort(d)) + '</b>';
+    if (isWorkT(t)) st = 'background:rgba(209,73,91,.2);border-color:transparent'; else if (isOpenT(t)) st = 'border:1.5px dashed #d1495b'; else if (isProtT(t)) st = 'background:#1b1a19;border-color:transparent;color:#fff';
+    const lab = isProtT(t) ? '<b>' + ic(tripOn(d) ? 'plane' : 'shield', '#fff', 16, 2.2) + '<span class="sr">' + esc(typeShort(d)) + '</span></b>' : '<b' + (isWorkT(t) || isOpenT(t) ? '' : ' class="soft"') + '>' + esc(typeShort(d)) + '</b>';
     return '<span class="' + (d === D ? 'today' : '') + (isProtT(t) ? ' inv' : '') + '" style="' + st + '"><span class="l">' + letter(d) + '</span>' + lab + '</span>';
   }).join('') + '</div>';
 }
 function workPin(D) {
   const wk = weekOf(D); const shifts = wk.filter((d) => isWorkT(typeOf(d))).length;
   const open = wk.filter((d) => d >= D && isOpenT(typeOf(d)));
-  return '<a href="#plan" class="card pin">' + pinHead('work', '#ff9f43', 'Work and pickups', 'This week') +
+  return '<a href="#plan" class="card pin">' + pinHead('work', '#d1495b', 'Work and pickups', 'This week') +
     '<div class="num metric">' + shifts + '<small> ' + (shifts === 1 ? 'shift' : 'shifts') + '</small></div>' +
     '<div class="cap">' + (open.length ? 'Open for pickups: ' + esc(listJoin(open.map((d) => DOW[parseYmd(d).getDay()].slice(0, 3)))) : 'No open days left this week') + '</div>' + typeStrip(D, wk) + '</a>';
 }
@@ -1048,7 +1033,7 @@ function sheetFor(it) {
   const col = cc(it.cat);
   return '<div class="kicker" style="color:' + col + '"><span class="kdot"></span>' + esc(kick.toUpperCase()) + '</div>' +
     '<h2 id="sheetTitle" class="sheetH" tabindex="-1">' + esc(title) + '</h2>' + (body ? '<p class="body">' + esc(body) + '</p>' : '') +
-    (it.done && it.kind !== 'wake' ? '<p class="status">' + ic('check', '#30d158', 18, 2.8) + (S.done[it.key] === -1 ? 'Skipped' : 'Done') + '</p>' : '') +
+    (it.done && it.kind !== 'wake' ? '<p class="status">' + ic('check', '#3f9d63', 18, 2.8) + (S.done[it.key] === -1 ? 'Skipped' : 'Done') + '</p>' : '') +
     '<div class="sheetBody">' + lead + main + (btns ? '<div class="btns">' + btns + '</div>' : '') + (foot ? '<p class="foot">' + esc(foot) + '</p>' : '') + after + '</div>';
 }
 function closeSheet() { if (!T.sheet) return; T.refocus = T.sheetFrom; T.sheet = null; T.sheetFrom = null; T.sheetNew = false; }
@@ -1122,28 +1107,28 @@ function scrPlan() {
     '<div class="grid7 wk" aria-hidden="true">' + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => '<span>' + x + '</span>').join('') + '</div><div class="grid7 days">' +
     days.map((d) => {
       const t = typeOf(d); let mk = '';
-      if (tripOn(d)) mk = ic('plane', cc('trips'), 12, 2.2); else if (isProtT(t)) mk = '<svg width="11" height="11" viewBox="0 0 24 24" fill="#f2f2f7" aria-hidden="true"><path d="' + 'M12 2l8 3.4v6.1c0 5-3.4 9-8 10.5-4.6-1.5-8-5.5-8-10.5V5.4z' + '"/></svg>';
+      if (tripOn(d)) mk = ic('plane', cc('trips'), 12, 2.2); else if (isProtT(t)) mk = '<svg width="11" height="11" viewBox="0 0 24 24" fill="#1b1a19" aria-hidden="true"><path d="' + 'M12 2l8 3.4v6.1c0 5-3.4 9-8 10.5-4.6-1.5-8-5.5-8-10.5V5.4z' + '"/></svg>';
       else if (isWorkT(t)) mk = '<span class="mdot"></span>'; else if (isOpenT(t)) mk = '<span class="mring"></span>';
       const cls = 'day' + (d === D ? ' today' : '') + (d < D ? ' past' : '');
       return '<button type="button" class="' + cls + '" data-act="pick" data-d="' + d + '" aria-pressed="' + (d === sel) + '" aria-label="' + esc(dLong(d) + ', ' + typeShort(d) + (d === D ? ', today' : '')) + '"><span class="n">' + parseYmd(d).getDate() + '</span><span class="mk">' + mk + '</span></button>';
     }).join('') + '</div></section>' +
-    '<div class="legend" aria-hidden="true"><span><span class="mdot"></span>Work</span><span><span class="mring"></span>Open for pickups</span><span>' + '<svg width="11" height="11" viewBox="0 0 24 24" fill="#f2f2f7"><path d="M12 2l8 3.4v6.1c0 5-3.4 9-8 10.5-4.6-1.5-8-5.5-8-10.5V5.4z"/></svg>' + 'Protected</span></div>';
+    '<div class="legend" aria-hidden="true"><span><span class="mdot"></span>Work</span><span><span class="mring"></span>Open for pickups</span><span>' + '<svg width="11" height="11" viewBox="0 0 24 24" fill="#1b1a19"><path d="M12 2l8 3.4v6.1c0 5-3.4 9-8 10.5-4.6-1.5-8-5.5-8-10.5V5.4z"/></svg>' + 'Protected</span></div>';
   h += dayCard(sel);
   const open = openDays(D, 14); const big = bigDays(D, 30);
   h += '<h2>Open for pickups</h2><section class="card"><p class="body tight">' + (open.length ? esc(listJoin(open.map(dShort))) + '. Tell ANGEL when you pick one up.' : 'Nothing open in the next two weeks.') + '</p></section>';
-  if (big.length) h += '<h2>Protected</h2><ul class="card list">' + big.slice(0, 4).map((x) => '<li><span class="dot" style="background:' + (x.trip ? cc('trips') : '#f2f2f7') + '"></span><span class="grow">' + esc(x.title) + '</span><span class="time">' + esc(dShort(x.ds)) + '</span></li>').join('') + '</ul>';
+  if (big.length) h += '<h2>Protected</h2><ul class="card list">' + big.slice(0, 4).map((x) => '<li><span class="dot" style="background:' + (x.trip ? cc('trips') : '#1b1a19') + '"></span><span class="grow">' + esc(x.title) + '</span><span class="time">' + esc(dShort(x.ds)) + '</span></li>').join('') + '</ul>';
   return h;
 }
 function dayCard(ds) {
   const t = typeOf(ds); const td = tdef(t); const its = items(ds); const o = override(ds);
-  let chipSt = 'background:#2c2c2e;color:#d1d1d6';
-  if (isWorkT(t)) chipSt = 'background:rgba(255,159,67,.2);color:#ffb36b'; else if (isOpenT(t)) chipSt = 'background:rgba(255,159,67,.1);color:#ffb36b'; else if (isProtT(t)) chipSt = 'background:#f2f2f7;color:#000';
+  let chipSt = 'background:#efe9e1;color:#4a4540';
+  if (isWorkT(t)) chipSt = 'background:rgba(209,73,91,.2);color:#b8324a'; else if (isOpenT(t)) chipSt = 'background:rgba(209,73,91,.1);color:#b8324a'; else if (isProtT(t)) chipSt = 'background:#1b1a19;color:#fff';
   const rule = (o && o.rule) || td.rule || '';
   return '<section class="card gap" aria-live="polite"><div class="ch2"><h2 class="in">' + esc(dLong(ds)) + '</h2><span class="chip-s" style="' + chipSt + '">' + esc(dayTitle(ds)) + '</span></div>' +
     (rule ? '<p class="body">' + esc(rule) + '</p>' : '') +
     (its.length ? '<ul class="tl">' + its.filter((i) => i.allDay).concat(withFree(its.filter((i) => !i.allDay))).map((i) => i.free ? '<li class="free"><span class="num tt">' + esc(fmtTime(new Date(i.from))) + '</span><span class="dot ring"></span><span class="grow">Free time<span class="nt">' + esc(dur(i.min)) + ', until ' + esc(fmtTime(new Date(i.to))) + '</span></span></li>' : '<li class="tap' + (i.done ? ' done' : '') + '"><button type="button" class="rowbtn tlb" data-act="open" data-key="' + esc(i.key) + '" data-k="o-' + esc(i.key) + '">' +
       '<span class="num tt">' + esc(i.allDay ? 'All day' : fmtTime(i.at)) + '</span><span class="dot" style="background:' + cc(i.cat) + '"></span><span class="grow">' + esc(i.title) +
-      (i.kind === 'shift' && i.end ? '<span class="nt">Until ' + esc(fmtTime(i.end)) + '</span>' : '') + (i.mine ? ' <span class="mine">added</span>' : '') + '</span>' + (i.done ? '<span class="sr">done</span>' + ic('check', '#30d158', 18, 2.6) : '') + chev + '</button></li>').join('') + '</ul>' : '<p class="body">Nothing planned.</p>') + '</section>';
+      (i.kind === 'shift' && i.end ? '<span class="nt">Until ' + esc(fmtTime(i.end)) + '</span>' : '') + (i.mine ? ' <span class="mine">added</span>' : '') + '</span>' + (i.done ? '<span class="sr">done</span>' + ic('check', '#3f9d63', 18, 2.6) : '') + chev + '</button></li>').join('') + '</ul>' : '<p class="body">Nothing planned.</p>') + '</section>';
 }
 
 /* ---------- Tell ANGEL ---------- */
@@ -1340,7 +1325,7 @@ function scrTell() {
   h += '<div class="chips" aria-label="Try one">' + examples().map((x) => '<button type="button" class="chip" data-act="chip" data-text="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>';
   const r = T.tell;
   if (r) {
-    const tone = { ok: ['#30d158', 'rgba(48,209,88,.15)'], warn: ['#ffb36b', 'rgba(255,159,67,.16)'], info: ['#d1d1d6', '#2c2c2e'] }[r.tone] || ['#d1d1d6', '#2c2c2e'];
+    const tone = { ok: ['#3f9d63', 'rgba(63,157,99,.14)'], warn: ['#b8324a', 'rgba(209,73,91,.16)'], info: ['#4a4540', '#efe9e1'] }[r.tone] || ['#4a4540', '#efe9e1'];
     h += '<section class="card gap result" role="status"><span class="tag" style="color:' + tone[0] + ';background:' + tone[1] + '">' + esc(String(r.tag).toUpperCase()) + '</span>' +
       '<div class="big">' + esc(r.title) + '</div>' + (r.body ? '<p class="body">' + esc(r.body) + '</p>' : '') +
       (r.days ? '<div class="chips">' + r.days.map((d) => '<button type="button" class="chip" data-act="pickday" data-d="' + d + '">' + esc(dName(d)) + '</button>').join('') + '</div>' : '') +
@@ -1355,7 +1340,7 @@ function scrTell() {
 function skinList(ds, list, steps) {
   const hk = ds + '|h:' + skinHabit(list); const all = !!S.done[hk];
   return '<ul class="checks">' + steps.map((s) => {
-    if (s.skip) return '<li class="skipRow"><span class="box dash"></span><span class="grow"><span class="nm"><s>' + esc(s.name) + '</s> <span class="tag" style="color:#ffb36b;background:rgba(255,159,67,.16)">SKIP</span></span><span class="nt">' + esc(s.why) + '</span></span></li>';
+    if (s.skip) return '<li class="skipRow"><span class="box dash"></span><span class="grow"><span class="nm"><s>' + esc(s.name) + '</s> <span class="tag" style="color:#b8324a;background:rgba(209,73,91,.16)">SKIP</span></span><span class="nt">' + esc(s.why) + '</span></span></li>';
     const key = ds + '|skin:' + list + ':' + s.i;
     return checkRow(key, all || !!S.done[key], s.name, s.note, ' data-list="' + list + '" data-d="' + ds + '"');
   }).join('') + '</ul>';
@@ -1449,7 +1434,7 @@ function scrSleep() {
   if (big.length) {
     h += '<h2>Before big days</h2><ul class="card list">' + big.map((b) => {
       const prev = shift(b.ds, -1); const s2 = items(prev).find((i) => i.kind === 'sleep'); const w = dayStart(b.ds); const m = s2 ? (w - s2.at) / 6e4 : null;
-      return '<li><span class="dot" style="background:#f2f2f7"></span><span class="grow"><span class="nm">' + esc(b.title + ' · ' + dShort(b.ds)) + '</span><span class="nt">' + esc(s2 ? 'Asleep by ' + fmtTime(s2.at) + ' ' + whenWord(prev) + ', up at ' + fmtTime(w) + ': ' + dur(m) + (m < g ? '. That’s short.' : '.') : 'Up at ' + fmtTime(w) + '.') + '</span></span></li>';
+      return '<li><span class="dot" style="background:#1b1a19"></span><span class="grow"><span class="nm">' + esc(b.title + ' · ' + dShort(b.ds)) + '</span><span class="nt">' + esc(s2 ? 'Asleep by ' + fmtTime(s2.at) + ' ' + whenWord(prev) + ', up at ' + fmtTime(w) + ': ' + dur(m) + (m < g ? '. That’s short.' : '.') : 'Up at ' + fmtTime(w) + '.') + '</span></span></li>';
     }).join('') + '</ul>';
   }
   h += '<h2>Missed a night?</h2><form class="card sleepForm" data-form="sleep"><div class="two"><label>Fell asleep<input type="time" name="s" required></label><label>Woke up<input type="time" name="e" required></label></div>' +
@@ -1542,10 +1527,10 @@ function scrBrowse() {
     ['#trips', 'bag', 'To buy', (() => { const b = allBuy(dated()); const left = b.filter((x) => !S.buy[x.key]).length; return left ? plural(left, 'thing') + ' left' : 'All set'; })()],
     ['#tell', 'chat', 'Tell ANGEL', 'Add anything, check for conflicts']
   ];
-  const col = { mail: cc('email'), sleep: cc('sleep'), skin: cc('skin'), food: cc('food'), habits: '#f2f2f7', work: '#ff9f43', protected: '#f2f2f7', trips: cc('trips'), bag: cc('food'), chat: 'var(--tint)' };
+  const col = { mail: cc('email'), sleep: cc('sleep'), skin: cc('skin'), food: cc('food'), habits: '#1b1a19', work: '#d1495b', protected: '#1b1a19', trips: cc('trips'), bag: cc('food'), chat: 'var(--tint)' };
   const icn = { protected: 'shield', trips: 'plane' };
   let h = head('Browse');
-  h += '<label class="search first">' + ic('search', '#8e8e93', 18, 2.2) + '<span class="sr">Search</span><input type="search" data-k="q" placeholder="Search" autocomplete="off" data-search></label>';
+  h += '<label class="search first">' + ic('search', '#8a847c', 18, 2.2) + '<span class="sr">Search</span><input type="search" data-k="q" placeholder="Search" autocomplete="off" data-search></label>';
   h += '<ul class="card list browse" aria-label="Everything">' + rows.map((r) => '<li data-row="' + esc((r[2] + ' ' + r[3]).toLowerCase()) + '"><a href="' + r[0] + '"><span class="tile sm" style="background:' + col[r[1]] + '">' + ic(icn[r[1]] || r[1], '#fff', 18, 2) + '</span><span class="grow"><span class="nm">' + esc(r[2]) + '</span>' + (r[3] ? '<span class="nt">' + esc(r[3]) + '</span>' : '') + '</span>' + chev + '</a></li>').join('') + '</ul>';
   h += '<p class="foot" data-none hidden>Nothing matches.</p>';
   const stamp = (s) => { const d = s && !isNaN(Date.parse(s)) ? new Date(Date.parse(s)) : null; return d ? dShort(ymd(d)) + ', ' + fmtTime(d) : ''; };
@@ -1568,8 +1553,191 @@ function scrBrowse() {
 }
 function dated() { const D = today(); return (Array.isArray(P.trips) ? P.trips : []).filter((t) => t && parseYmd(t.start) && parseYmd(t.end) && t.end >= D).sort((a, b) => (a.start < b.start ? -1 : 1))[0] || null; }
 
+/* ---------- Today (Dec 12): the planner look ----------
+   Angel sent a planner he liked ("take her idea and integrate it with my features"): a big greeting with how much
+   of the day is done, the week as a strip of rings, the day's schedule with check circles, trackers you tap, and
+   habits. Everything in it is his own: his plan, push 15 / done / didn't do it, work, skin, steps, Luma's take. */
+const MOODS = ['Heavy', 'Low', 'Okay', 'Good', 'Bright'];
+const DAY3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const waterGoal = () => (P && +P.waterGoal > 0 ? Math.min(16, Math.round(+P.waterGoal)) : 8);
+function trim(o) { const lo = shift(today(), -60); Object.keys(o).forEach((k) => { if (k < lo) delete o[k]; }); }
+function trackOf(ds) {
+  const st = (S.steps || []).filter((p) => p.ds === ds).pop();
+  return { water: +S.water[ds] || 0, mood: S.mood[ds] || '', energy: +S.energy[ds] || 0, steps: st ? st.n : null };
+}
+function progress(ds) {   // how much of a day is done: schedule, skin, habits and trackers
+  const k = 'pr' + ds; if (memo[k]) return memo[k];
+  const its = items(ds).filter((i) => !i.allDay && i.kind !== 'shift' && !i.event);
+  const sch = its.filter((i) => !SKIN_KINDS[i.kind]); const sk = its.filter((i) => SKIN_KINDS[i.kind]);
+  const H = habits(); const t = trackOf(ds); const past = ds < today();
+  const parts = [
+    { name: 'Schedule', col: 'var(--p1)', done: sch.filter((i) => i.done).length, of: sch.length },
+    { name: 'Skin', col: 'var(--p2)', done: sk.filter((i) => i.done).length, of: sk.length },
+    { name: 'Habits', col: 'var(--p3)', done: H.filter((h) => hDone(h, ds)).length, of: H.length },
+    { name: 'Trackers', col: 'var(--p4)', done: [t.water >= waterGoal(), !!t.mood, !!t.energy, t.steps != null].filter(Boolean).length, of: past && !t.water && !t.mood && !t.energy && t.steps == null ? 0 : 4 }
+  ].filter((x) => x.of > 0);
+  const done = parts.reduce((a, x) => a + x.done, 0); const of = parts.reduce((a, x) => a + x.of, 0);
+  return (memo[k] = { parts, done, of, pct: of ? done / of : 0 });
+}
+function ring(pct, size, sw, col, track) {   // one progress ring, pct 0..1
+  const c = size / 2, r = (size - sw) / 2, len = 2 * Math.PI * r, p = Math.max(0, Math.min(1, pct || 0));
+  return '<svg class="ring" width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true">' +
+    '<circle cx="' + c + '" cy="' + c + '" r="' + r.toFixed(2) + '" fill="none" stroke-width="' + sw + '" style="stroke:' + (track || 'var(--track)') + '"/>' +
+    (p > 0 ? '<circle cx="' + c + '" cy="' + c + '" r="' + r.toFixed(2) + '" fill="none" stroke-width="' + sw + '" stroke-linecap="round" stroke-dasharray="' + (len * p).toFixed(2) + ' ' + len.toFixed(2) + '" transform="rotate(-90 ' + c + ' ' + c + ')" style="stroke:' + col + '"/>' : '') + '</svg>';
+}
+function rings(pr, size) {   // one ring per part, inside each other
+  const sw = 8, gap = 3; let s = '<svg class="rings" width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true">'; const c = size / 2;
+  pr.parts.forEach((x, k) => {
+    const r = c - sw / 2 - k * (sw + gap); if (r < sw) return; const len = 2 * Math.PI * r; const p = x.of ? x.done / x.of : 0;
+    s += '<circle cx="' + c + '" cy="' + c + '" r="' + r.toFixed(2) + '" fill="none" stroke-width="' + sw + '" style="stroke:var(--track)"/>';
+    if (p > 0) s += '<circle cx="' + c + '" cy="' + c + '" r="' + r.toFixed(2) + '" fill="none" stroke-width="' + sw + '" stroke-linecap="round" stroke-dasharray="' + (len * Math.min(1, p)).toFixed(2) + ' ' + len.toFixed(2) + '" transform="rotate(-90 ' + c + ' ' + c + ')" style="stroke:' + x.col + '"/>';
+  });
+  return s + '</svg>';
+}
+function heroCard(D) {
+  const pr = progress(D); const d = parseYmd(D);
+  const sub = [MON[d.getMonth()] + ' ' + d.getDate(), dayTitle(D)];
+  if (SK() && nightOf(D)) { const nl = nightDef(nightOf(D)).label + ' night'; if (nl.toLowerCase() !== sub[1].toLowerCase()) sub.push(nl); }
+  const name = P && typeof P.name === 'string' && P.name.trim() ? P.name.trim().slice(0, 24) : 'Angel';
+  const pill = statusPill();
+  return '<section class="card hero2" aria-label="Today">' + (pill ? '<div class="hpill">' + pill + '</div>' : '') +
+    '<h1 class="greet">' + esc(greet(now())) + ',<br>' + esc(name) + '</h1><p class="sub">' + esc(sub.join(' · ')) + '</p>' +
+    '<div class="hrow2"><div class="hr">' + rings(pr, 104) + '</div><div class="hnum"><b class="num pct">' + Math.round(pr.pct * 100) + '%</b><span class="cap">' + pr.done + ' of ' + pr.of + ' done</span>' +
+    '<ul class="plg">' + pr.parts.map((x) => '<li><i style="background:' + x.col + '"></i>' + esc(x.name) + '<span>' + x.done + '/' + x.of + '</span></li>').join('') + '</ul></div></div></section>';
+}
+function weekStrip(D) {
+  const wk = weekOf(D); const a = parseYmd(wk[0]), b = parseYmd(wk[6]);
+  return '<section class="wstrip-w" aria-label="This week"><div class="wsh"><span>' + esc(MON[a.getMonth()] + ' ' + a.getDate() + ' – ' + (a.getMonth() === b.getMonth() ? '' : MON[b.getMonth()] + ' ') + b.getDate()) + '</span><a href="#plan">Calendar' + ic('chev', 'currentColor', 12, 2.6) + '</a></div><div class="wstrip">' +
+    wk.map((ds) => {
+      const dd = parseYmd(ds); const on = ds === D; const p = ds <= D ? progress(ds) : null; const t = typeOf(ds);
+      const mark = tripOn(ds) ? ' trip' : isProtT(t) ? ' prot' : isWorkT(t) ? ' work' : '';
+      return '<button type="button" class="wd' + (on ? ' on' : '') + (ds < D ? ' past' : '') + mark + '" data-act="goday" data-d="' + ds + '" aria-label="' + esc(dLong(ds) + ', ' + typeShort(ds) + (p && p.of ? ', ' + Math.round(p.pct * 100) + '% done' : '')) + '">' +
+        '<span class="l">' + DAY3[dd.getDay()] + '</span><span class="rw">' + ring(p ? p.pct : 0, 36, 3, on ? '#fff' : 'var(--ok)', on ? 'rgba(255,255,255,.22)' : null) + '<b class="num">' + dd.getDate() + '</b></span><i class="wdot"></i></button>';
+    }).join('') + '</div></section>';
+}
+const dash = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
+const dots3 = '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg>';
+function sRow(it, cur, n) {
+  const skip = S.done[it.key] === -1; const can = it.kind !== 'shift' && !it.event && it.kind !== 'sleep';
+  const late = !it.done && can && !it.allDay && it.winEnd && it.winEnd <= n;
+  const circle = can
+    ? '<button type="button" class="cc' + (it.done ? (skip ? ' skip' : ' on') : '') + '" data-act="' + (it.done ? 'undone' : 'done') + '" data-key="' + esc(it.key) + '" data-k="c-' + esc(it.key) + '" aria-pressed="' + it.done + '" aria-label="' + esc((it.done ? 'Undo: ' : 'Done: ') + it.title) + '">' + (it.done ? (skip ? dash : ic('check', '#fff', 14, 3.2)) : '') + '</button>'
+    : '<span class="cc fix" style="--c:' + cc(it.cat) + '" aria-hidden="true"></span>';
+  const note = it.kind === 'shift' && it.end ? 'Until ' + fmtTime(it.end) : skip ? 'Didn’t do it' : it.pushed && !it.done ? 'Pushed' : late ? 'Missed' : it.note ? it.note : '';
+  return '<li class="srow' + (it.done ? ' done' : '') + (skip ? ' skipped' : '') + (it === cur ? ' now' : '') + (late ? ' late' : '') + '">' + circle +
+    '<button type="button" class="sopen" data-act="open" data-key="' + esc(it.key) + '" data-k="o-' + esc(it.key) + '"><span class="tm num">' + esc(it.allDay ? 'All day' : fmtTime(it.at)) + '</span>' +
+    '<span class="grow"><span class="nm">' + esc(it.title) + (it.mine ? ' <span class="mine">added</span>' : '') + '</span>' + (note ? '<span class="nt">' + esc(note.length > 70 ? note.slice(0, 68) + '…' : note) + '</span>' : '') + '</span>' +
+    '<span class="dots" aria-hidden="true">' + dots3 + '</span><span class="sr">More for ' + esc(it.title) + '</span></button></li>';
+}
+function schedCard(D) {
+  const st = nowState(D); const n = now().getTime(); const its = items(D);
+  const timed = its.filter((i) => !i.allDay); const cnt = timed.filter((i) => i.kind !== 'shift' && !i.event && i.kind !== 'sleep');
+  const rows = its.filter((i) => i.allDay).map((i) => sRow(i, st.cur, n)).concat(withFree(timed, n).map((x) => x.free
+    ? '<li class="srow free"><span class="cc free" aria-hidden="true"></span><span class="sopen"><span class="tm num">' + esc(fmtTime(new Date(x.from))) + '</span><span class="grow"><span class="nm">Free time</span><span class="nt">' + esc(dur(x.min) + ', until ' + fmtTime(new Date(x.to))) + '</span></span></span></li>'
+    : sRow(x, st.cur, n)));
+  return '<section class="card sched" aria-label="' + esc(DOW[parseYmd(D).getDay()]) + ' schedule"><div class="ch4"><h2 class="in">' + esc(DOW[parseYmd(D).getDay()]) + ' schedule</h2><span class="r num">' + cnt.filter((i) => i.done).length + '/' + cnt.length + '</span>' +
+    '<a class="plus" href="#tell" aria-label="Add something to your day">' + ic('plus', 'currentColor', 16, 2.8) + '</a></div>' +
+    (rows.length ? '<ul class="slist">' + rows.join('') + '</ul>' : '<p class="body">Nothing planned today.</p>') + '</section>';
+}
+const drop = (on) => '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c3.2 4 6 7.4 6 10.6A6 6 0 0 1 6 13.6C6 10.4 8.8 7 12 3z" style="fill:' + (on ? 'var(--water)' : 'transparent') + ';stroke:var(--water)" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+function trackCard(D) {
+  const t = trackOf(D); const g = waterGoal(); const sg = P && +P.stepsGoal > 0 ? +P.stepsGoal : null;
+  const fmt = (x) => Math.round(x).toLocaleString('en-US');
+  const done = [t.water >= g, !!t.mood, !!t.energy, t.steps != null].filter(Boolean).length;
+  return '<section class="card track" aria-label="Trackers"><div class="ch4"><h2 class="in">Trackers</h2><span class="r num">' + done + '/4</span></div>' +
+    '<a class="trow" href="#food"><span class="grow"><span class="nm">Steps</span><span class="nt">' + esc(t.steps != null ? fmt(t.steps) + (sg ? ' of ' + fmt(sg) : '') : 'Tap to log today’s steps') + '</span></span>' +
+    (t.steps != null && sg ? ring(t.steps / sg, 30, 3.5, 'var(--p4)') : '') + chev + '</a>' +
+    '<div class="tblk"><div class="tlab"><span>Water</span><span class="nt">' + t.water + ' of ' + g + ' glasses</span></div><div class="drops">' +
+      range(g).map((k) => '<button type="button" class="drop" data-act="water" data-n="' + (k + 1) + '" data-k="wt-' + (k + 1) + '" aria-pressed="' + (k < t.water) + '" aria-label="' + (k + 1) + ' ' + (k ? 'glasses' : 'glass') + '">' + drop(k < t.water) + '</button>').join('') + '</div></div>' +
+    '<div class="tblk"><div class="tlab"><span>Mood</span><span class="nt">' + esc(t.mood || 'How are you?') + '</span></div><div class="seg">' +
+      MOODS.map((m) => '<button type="button" data-act="mood" data-m="' + m + '" data-k="md-' + m + '" aria-pressed="' + (t.mood === m) + '">' + m + '</button>').join('') + '</div></div>' +
+    '<div class="tblk"><div class="tlab"><span>Energy</span><span class="nt">' + (t.energy ? t.energy + ' of 5' : 'Tap 1 to 5') + '</span></div><div class="seg n5">' +
+      range(5).map((k) => '<button type="button" class="num" data-act="energy" data-n="' + (k + 1) + '" data-k="en-' + (k + 1) + '" aria-pressed="' + (t.energy === k + 1) + '">' + (k + 1) + '</button>').join('') + '</div></div></section>';
+}
+function habitCard(D) {
+  const H = habits(); if (!H.length) return '';
+  const done = H.filter((x) => hDone(x, D)).length;
+  return '<section class="card hab" aria-label="Habits"><div class="ch4"><h2 class="in">Habits</h2><span class="r num">' + done + '/' + H.length + '</span><a class="plus ghost" href="#habits" aria-label="All habits">' + ic('chev', 'currentColor', 14, 2.6) + '</a></div><ul class="slist">' +
+    H.map((x) => {
+      const on = hDone(x, D);
+      const c = x.auto === 'sleep'
+        ? '<span class="cc' + (on ? ' on' : '') + ' auto" role="img" aria-label="' + esc(x.name + (on ? ', done' : ', not yet') + ', from your sleep log') + '">' + (on ? ic('check', '#fff', 14, 3.2) : '') + '</span>'
+        : '<button type="button" class="cc' + (on ? ' on' : '') + '" data-act="habit" data-h="' + esc(x.id) + '" data-d="' + D + '" data-k="hh-' + esc(x.id) + '" aria-pressed="' + on + '" aria-label="' + esc(x.name) + '">' + (on ? ic('check', '#fff', 14, 3.2) : '') + '</button>';
+      return '<li class="srow' + (on ? ' done' : '') + '">' + c + '<span class="sopen"><span class="grow"><span class="nm">' + esc(x.name) + '</span></span><i class="hdot" style="background:' + cc(x.cat) + '"></i></span></li>';
+    }).join('') + '</ul></section>';
+}
+function moneyMini() {
+  const M = moneyData(); if (!M) return '';
+  const f = moneyFacts(M); const hide = !!S.hideMoney;
+  return '<a href="#money" class="card mmini" aria-label="Money"><div class="ch4"><h2 class="in">Money</h2>' + (f.status ? '<span class="mpill ' + f.status + '">' + (f.status === 'ahead' ? 'Ahead' : 'Behind') + '</span>' : '') + chev + '</div>' +
+    (f.left != null ? '<div class="mbig num">' + esc(hide ? '•••' : musd(f.left)) + '</div><div class="cap">left until ' + esc(f.pay ? 'payday, ' + dShort(f.pay.date) : 'the end of the list') + '</div>' : '<div class="cap">Waiting for your bank check</div>') + '</a>';
+}
+function scrSummary() {
+  const D = today(); const st = nowState(D);
+  let a = nowCard(D, st) + schedCard(D) + redayCard(D);
+  let b = trackCard(D) + habitCard(D) + moneyMini() + lumaFood(D) + todoCard().replace('<h2>To-dos</h2>', '<h2 class="sec">To-dos</h2>') + skinPin(D) + workPin(D) + sleepPin(D) + briefPin(D);
+  const cu = comingUp(D);
+  // cover screen: one column, top to bottom. Open: two even columns, the gap on the fold; the week moves to the right.
+  const wk = weekStrip(D);
+  return '<div class="tgrid"><div class="tcol">' + heroCard(D) + '<div class="narrow-only">' + wk + '</div>' + a + '</div>' +
+    '<div class="tcol"><div class="wide-only">' + wk + '</div>' + b + cu.replace('<h2>Coming up</h2>', '<h2 class="sec">Coming up</h2>') + '</div></div>';
+}
+
+/* ---------- Money (Dec 12) ----------
+   From the money file the Pi already makes for the TV (pi/money): what's in the bank against the plan's Events
+   tab, and the bills and paydays coming up. Nothing here is typed in on the phone. "Hide amounts" works like the
+   TV's. */
+function moneyData() { return SAMPLE ? (P.demo && P.demo.money) || null : MONEY; }
+function musd(n) { n = Math.round(+n || 0); return (n < 0 ? '−$' : '$') + Math.abs(n).toLocaleString('en-US'); }
+function moneyFacts(M) {
+  const D = today();
+  const up = (Array.isArray(M.upcoming) ? M.upcoming : []).filter((x) => x && parseYmd(x.date) && x.date >= D).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).slice(0, 40);
+  const pay = up.find((x) => +x.in > 0) || null;
+  const before = up.filter((x) => +x.out > 0 && (!pay || x.date <= pay.date));
+  const bank = M.actual && isFinite(+M.actual.checking) && M.actual.checking !== null ? +M.actual.checking : null;
+  const outs = before.reduce((s, x) => s + (+x.out || 0), 0);
+  const status = M.status === 'ahead' || M.status === 'behind' ? M.status : '';
+  return { up, pay, before, bank, outs, left: bank == null ? null : bank - outs, status, diff: isFinite(+M.diff) ? Math.abs(+M.diff) : null };
+}
+function agoText(s) {
+  const t = s && Date.parse(s); if (!t) return '';
+  const m = Math.round((now().getTime() - t) / 6e4);
+  return m < 60 ? 'checked ' + Math.max(1, m) + ' min ago' : m < 48 * 60 ? 'checked ' + Math.round(m / 60) + ' h ago' : 'checked ' + Math.round(m / 1440) + ' days ago';
+}
+function scrMoney() {
+  const M = moneyData();
+  const eye = '<button type="button" class="eye" data-act="hidemoney" data-k="hidemoney" aria-pressed="' + !!S.hideMoney + '">' + (S.hideMoney ? 'Show amounts' : 'Hide amounts') + '</button>';
+  let h = head('Money', { sub: 'From your bank checks and your plan' });
+  if (!M) return h + '<section class="card first"><div class="big flat">Your money shows up here once your Pi sends it.</div><p class="body">It’s the same money file as the card on your TV: your bank against your plan, and the bills and paydays coming up.</p></section>';
+  const f = moneyFacts(M); const hide = !!S.hideMoney; const $ = (n) => (hide ? '•••' : musd(n));
+  const old = M.actual && Date.parse(M.actual.checked) && now().getTime() - Date.parse(M.actual.checked) > 2 * 864e5;
+  h += '<section class="card first mhero" aria-label="Left until payday"><div class="ch4"><span class="cap">Left until ' + esc(f.pay ? 'payday · ' + dShort(f.pay.date) : 'your last bill') + '</span>' + eye + '</div>' +
+    (f.left != null ? '<div class="mhuge num' + (f.left < 0 ? ' neg' : '') + '">' + esc($(f.left)) + '</div><p class="cap">In the bank ' + esc($(f.bank)) + ' − ' + esc(plural(f.before.length, 'bill')) + ' before then ' + esc($(f.outs)) + '</p>'
+      : '<div class="mhuge soft">—</div><p class="cap">Waiting for the next bank check.</p>') +
+    (f.status ? '<p class="mstat ' + f.status + '"><i></i>' + (f.status === 'ahead' ? 'Ahead of your plan' : 'Behind your plan') + (f.diff != null ? ' by ' + esc($(f.diff)) : '') + '</p>' : '') +
+    (M.actual && M.actual.checked ? '<p class="cap' + (old ? ' warn' : '') + '">Bank ' + esc(agoText(M.actual.checked)) + '</p>' : '') + '</section>';
+  const ins = f.up.filter((x) => +x.in > 0).slice(0, 3).reduce((s, x) => s + (+x.in || 0), 0);
+  const tot = Math.max(1, ins + f.outs, f.bank || 0);
+  if (f.before.length) {
+    h += '<section class="card gap" aria-label="Bills before payday"><div class="ch4"><h2 class="in">Before payday</h2><span class="r">' + esc($(f.outs)) + '</span></div>' +
+      '<div class="mbar" role="img" aria-label="' + esc(hide ? 'Bills before payday' : 'Bills before payday: ' + f.before.map((x) => x.title + ' ' + musd(x.out)).join(', ')) + '">' +
+      f.before.map((x, k) => '<i style="flex:' + Math.max(0.6, (+x.out || 0) / tot * 100).toFixed(1) + ';background:var(--b' + (k % 5) + ')"></i>').join('') +
+      (f.left > 0 ? '<i class="rest" style="flex:' + (f.left / tot * 100).toFixed(1) + '"></i>' : '') + '</div>' +
+      '<ul class="mleg">' + f.before.slice(0, 5).map((x, k) => '<li><i style="background:var(--b' + (k % 5) + ')"></i>' + esc(x.title) + '</li>').join('') + (f.left > 0 ? '<li><i class="rest"></i>Left</li>' : '') + '</ul></section>';
+  }
+  h += '<h2 class="sec">Coming up</h2>';
+  h += f.up.length ? '<ul class="card list mlist" aria-label="Bills and paydays coming up">' + f.up.slice(0, 14).map((x) => {
+    const inn = +x.in > 0; const d = parseYmd(x.date);
+    return '<li><span class="mdate"><b class="num">' + d.getDate() + '</b><span>' + esc(MON[d.getMonth()]) + '</span></span><span class="grow"><span class="nm">' + esc(x.title || (inn ? 'Money in' : 'Bill')) + '</span><span class="nt">' + esc(dName(x.date)) + '</span></span>' +
+      '<span class="amt num' + (inn ? ' in' : '') + '">' + esc(hide ? '•••' : (inn ? '+' : '−') + musd(inn ? x.in : x.out).replace('−', '')) + '</span></li>';
+  }).join('') + '</ul>' : '<section class="card"><p class="body tight">No bills or paydays on the list.</p></section>';
+  if (M.actual && M.actual.savings != null && isFinite(+M.actual.savings)) h += '<section class="card gap"><div class="ch4"><span class="t">Savings</span><span class="r num big2">' + esc($(+M.actual.savings)) + '</span></div></section>';
+  h += '<p class="foot">Your Pi works this out from your bank checks and the Events tab of your plan. To fix a bill, tell Luma.</p>';
+  return h;
+}
+
 /* ---------- render ---------- */
-const SCREENS = { summary: scrSummary, plan: scrPlan, tell: scrTell, skin: scrSkin, habits: scrHabits, sleep: scrSleep, trips: scrTrips, browse: scrBrowse, brief: scrBrief, food: scrFood, weeks: scrWeeks, reday: scrReday };
+const SCREENS = { summary: scrSummary, plan: scrPlan, money: scrMoney, tell: scrTell, skin: scrSkin, habits: scrHabits, sleep: scrSleep, trips: scrTrips, browse: scrBrowse, brief: scrBrief, food: scrFood, weeks: scrWeeks, reday: scrReday };
 const PARENT = { tell: 'summary', skin: 'summary', sleep: 'summary', trips: 'browse', brief: 'summary', food: 'summary', weeks: 'browse', reday: 'summary' };
 function route() { const r = location.hash.replace(/^#/, ''); return SCREENS[r] ? r : 'summary'; }
 function render() {
@@ -1583,8 +1751,8 @@ function render() {
   }
   app.innerHTML = html;
   const cur = TOP.includes(r) ? r : T.from || PARENT[r];
-  tabsEl.innerHTML = [['summary', 'Summary', 'grid'], ['plan', 'Plan', 'cal'], ['habits', 'Habits', 'habits'], ['browse', 'Browse', 'browse']].map((x) =>
-    '<a href="#' + x[0] + '"' + (x[0] === cur ? ' aria-current="page"' : '') + '>' + ic(x[2], 'currentColor', 26, 1.9) + '<span>' + x[1] + '</span></a>').join('');
+  tabsEl.innerHTML = '<div class="pills"><span class="me" aria-hidden="true">A</span>' + TOP.map((x) =>   // Dec 12: pills along the top, after the planner Angel sent
+    '<a href="#' + x + '"' + (x === cur ? ' aria-current="page"' : '') + '>' + esc(TITLES[x]) + '</a>').join('') + '</div>';
   // the sheet: a step opened by a tap. Keep its scroll spot when it redraws.
   const old = sheetEl.querySelector('.panel'); const top = old ? old.scrollTop : 0;
   let sh = '';
@@ -1684,6 +1852,11 @@ const ACT = {
   calm() { const D = today(); if (!S.calm.includes(D)) S.calm.push(D); queue('calm', { day: D, on: true }); },
   uncalm() { const D = today(); S.calm = S.calm.filter((c) => c !== D); queue('calm', { day: D, on: false }); },
   pick(b) { T.sel = b.dataset.d; },
+  goday(b) { T.sel = b.dataset.d; T.from = 'plan'; location.hash = '#plan'; },
+  water(b) { const D = today(); const n = Math.max(0, Math.min(16, +b.dataset.n || 0)); S.water[D] = S.water[D] === n ? n - 1 : n; trim(S.water); queue('track', { day: D, water: S.water[D] }); },
+  mood(b) { const D = today(); const m = MOODS.includes(b.dataset.m) ? b.dataset.m : ''; if (S.mood[D] === m) delete S.mood[D]; else S.mood[D] = m; trim(S.mood); queue('track', { day: D, mood: S.mood[D] || null }); },
+  energy(b) { const D = today(); const n = Math.max(1, Math.min(5, +b.dataset.n || 0)); if (S.energy[D] === n) delete S.energy[D]; else S.energy[D] = n; trim(S.energy); queue('track', { day: D, energy: S.energy[D] || null }); },
+  hidemoney() { S.hideMoney = !S.hideMoney; },
   outfit(b) { const k = b.dataset.o; if (S.outfits[k]) delete S.outfits[k]; else S.outfits[k] = 1; },
   fix(b) { const f = T.tell && T.tell.fixes[+b.dataset.i]; if (f) f.fn(); },
   pickday(b) { if (T.tell && T.tell.raw) tell(T.tell.raw, b.dataset.d); },
@@ -1843,8 +2016,10 @@ function seed() {
   hrs.forEach((hr, k) => { const ds = shift(D, k - hrs.length + 1); const e = dayStart(ds).getTime() - (+dm.wokeEarlyMin || 0) * 6e4; S.sleep.push({ s: Math.round(e - hr * 36e5), e }); });
   S.steps = S.steps || []; (Array.isArray(dm.steps) ? dm.steps : []).forEach((n, k, a) => { if (n != null) S.steps.push({ ds: shift(D, -(a.length - 1 - k)), n: +n, at: 0 }); });   // one a day, ending today
   (Array.isArray(dm.weights) ? dm.weights : []).forEach((lb, k, a) => { if (lb) S.weights.push({ ds: shift(D, -(a.length - 1 - k) * 2), lb: +lb, at: 0 }); });   // one every other day, ending today
+  const tr = dm.track || {}; if (tr.water) S.water[D] = +tr.water; if (tr.mood) S.mood[D] = tr.mood; if (tr.energy) S.energy[D] = +tr.energy;
   S.seeded = 1;
 }
+function loadMoney() { const m = load('money', null); if (m && typeof m === 'object') MONEY = m; }
 function loadWeeks() { const w = load('weeks', null); if (w && Array.isArray(w.weeks)) WEEKS = w; }
 function loadCal() { const c = load('cal', null); if (c && Array.isArray(c.list)) { CAL = c.list; CALSRC = 'cached'; CALAT = c.at || ''; } }
 /* One read of pi.bin. true when something the app shows changed. */
@@ -1863,6 +2038,9 @@ function pull(fresh) {
       const list = readCal(m.cal); const upd = typeof m.cal.updated === 'string' ? m.cal.updated : '';
       changed = changed || CALSRC !== 'pi' || JSON.stringify(list) !== JSON.stringify(CAL);
       CAL = list; CALSRC = 'pi'; CALAT = upd; save('cal', { at: upd, list });
+    }
+    if (m.money && typeof m.money === 'object' && (m.money.actual || m.money.plan || Array.isArray(m.money.upcoming))) {
+      changed = changed || JSON.stringify(m.money) !== JSON.stringify(MONEY); MONEY = m.money; save('money', m.money);
     }
     if (m.weeks && typeof m.weeks === 'object' && Array.isArray(m.weeks.weeks)) {
       changed = changed || JSON.stringify(m.weeks) !== JSON.stringify(WEEKS); WEEKS = m.weeks; save('weeks', m.weeks);
@@ -1944,7 +2122,7 @@ function boot() {
     if (!paired) { pairScreen(); return; }
     const restore = load('state', null) ? Promise.resolve() : Vault.readPhone().then((m) => { if (m && m.state && typeof m.state === 'object' && m.state.v === 1) save('state', Object.assign(m.state, { outbox: [] })); }, () => {});
     return restore.then(() => {
-      const c = load('plan', null); T.piSource = load('piSource', 'pi'); loadCal(); loadWeeks();
+      const c = load('plan', null); T.piSource = load('piSource', 'pi'); loadCal(); loadWeeks(); loadMoney();
       if (validPlan(c)) { P = c; SOURCE = 'cached'; start(); pull(false).then((ch) => { if (ch && !editing()) render(); flush(); }); return; }
       waitScreen();
       const wait = () => pull(true).then(() => { if (P) { start(); return; } if (T.lockBad) { pairScreen(T.pullErr); return; } waitScreen(); setTimeout(wait, 10000); });
